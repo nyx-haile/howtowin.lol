@@ -1,13 +1,17 @@
 """Convert decoded replay packets into the howl match-event schema.
 
 Target: the public dataset maknee/league-of-legends-decoded-replay-packets
-(Hugging Face, Apache-2.0, patches 12.22-13.03, ~108 GB). Files are
+(Hugging Face, Apache-2.0, patches 12.22-13.02, ~108 GB). Files are
 `<patch>/batch_NNN.jsonl.gz`; each line is one match: {"events": [packet, ...]}.
 Packet field names follow the dataset's packets.py.
 
-Hugging Face is blocked from the cloud containers, so run this on
-himalayas. It has NOT been run against real files yet: every mapping that
-was guessed is marked UNVERIFIED and `--inspect` exists to check them.
+These matches stop mid-game and never say who won. from_labelled_replay.py
+reads the same author's older set, which has whole games with winners, and
+hands its packets to `convert` below.
+
+Checked on real files: packet shape and order, champion ids and teams, turret
+and ward names, state fields, move coordinates. Still marked UNVERIFIED: whose
+fog the fog packets describe.
 
     uv pip install huggingface_hub
     python -m match_events.from_decoded_replay fetch 12_22/batch_001.jsonl.gz
@@ -25,10 +29,12 @@ import gzip
 import json
 import math
 import os
+import re
 import sys
 from collections import Counter
 from typing import Iterable, Iterator
 
+from . import outcome
 from .schema import new_document, unit_for_net_id, unit_for_pid, validate
 
 HF_REPO = "maknee/league-of-legends-decoded-replay-packets"
@@ -45,9 +51,7 @@ _FIELD_ALIASES = {
     "target_net_ids": ("target_net_ids", "target_ids"),
 }
 
-# Replication variable name -> sample field. UNVERIFIED: only "health" is
-# shown on the dataset card. `inspect` prints every name seen per hero so
-# this table can be filled in on real data.
+# Replication variable name -> sample field. `inspect` prints every name seen.
 REPLICATION_FIELDS = {
     "health": "hp", "mHP": "hp",
     "max_health": "hp_max", "mMaxHP": "hp_max",
@@ -61,8 +65,16 @@ REPLICATION_FIELDS = {
     "move_speed": "_move_speed", "mMoveSpeed": "_move_speed",
 }
 
-# Ward minions are spawned via SpawnMinion. UNVERIFIED names.
-_WARD_NAMES = {
+# The same fields by (primary_index, secondary_index), because one champion in
+# every match has blank names.
+_REPLICATION_INDEX = {
+    (32, 0): "hp", (32, 1): "hp_max", (32, 14): "mana", (32, 15): "mana_max",
+    (1, 0): "gold", (1, 1): "total_gold", (32, 10): "xp", (32, 27): "level",
+    (32, 24): "_move_speed",
+}
+
+# Wards arrive as SpawnMinion. The skin tells them apart; both trinkets share a name.
+_WARD_SKINS = {
     "jammerdevice": "control",
     "sightward": "stealth",
     "yellowtrinket": "stealth_trinket",
@@ -70,11 +82,24 @@ _WARD_NAMES = {
     "perkszombieward": "zombie",
 }
 
-# Fountain corners in map units, for inferring a hero's team from where it
-# first appears (CreateHero carries no team). Blue = 100 bottom-left.
-_BLUE_FOUNTAIN = (400.0, 420.0)
-_RED_FOUNTAIN = (14340.0, 14390.0)
+# Move paths count from the middle of the map; every other position counts
+# from the corner, as Riot's timeline does. Add this to a path to line them up.
+_MAP_CENTRE = (7359.0, 7412.0)
 _DEFAULT_MOVE_SPEED = 345.0
+# Between neighbouring packets a working clock skips half a second at most.
+_MAX_CLOCK_GAP_S = 10.0
+_MOVES = ("WaypointGroup", "WaypointGroupWithSpeed")
+
+# "Turret_T1_L_03_A": T1 is blue. L and R are the top and bottom lanes; on C,
+# the middle, the number also tells the base turrets apart.
+_TURRET_NAME = re.compile(r"Turret_T([12])_([LCR])_0(\d)_A")
+_LANES = {"L": "top_lane", "C": "mid_lane", "R": "bot_lane"}
+_SIDE_TURRETS = {3: "outer_turret", 2: "inner_turret", 1: "base_turret"}
+_CENTRE_TURRETS = {
+    5: ("outer_turret", "mid_lane"), 4: ("inner_turret", "mid_lane"), 3: ("base_turret", "mid_lane"),
+    2: ("nexus_turret", "mid_lane"), 1: ("nexus_turret", "mid_lane"),
+    6: ("base_turret", "top_lane"), 7: ("base_turret", "bot_lane"),
+}
 
 
 # ---------------------------------------------------------------- loading
@@ -100,6 +125,23 @@ def normalize_packet(raw: dict) -> tuple[str, dict]:
         (typ, body), = raw.items()
         return typ, body if isinstance(body, dict) else {"value": body}
     raise ValueError(f"unrecognised packet shape: keys={list(raw)[:5]}")
+
+
+def _on_the_clock(packets: Iterable[dict]) -> Iterator[tuple[float, str, dict]]:
+    """(time, type, fields) for each packet, in the order the file lists them.
+
+    That is game order, but some patches lose the time of one kind of packet:
+    every cast in 13.02 says 0. Those take the time of the packet before them,
+    about a tenth of a second off at most.
+    """
+    clock = 0.0
+    for raw in packets:
+        typ, body = normalize_packet(raw)
+        t = float(body.get("time") or 0.0)
+        if clock and t - clock > _MAX_CLOCK_GAP_S:
+            raise ValueError(f"the clock stops at {clock:.0f} s and jumps, so event times are unknown")
+        clock = max(clock, t)
+        yield clock, typ, body
 
 
 def _get(body: dict, name: str, default=None):
@@ -132,6 +174,34 @@ def _replication_value(data):
     return data
 
 
+def hero_state(body: dict, heroes) -> Iterator[tuple[int, str, float]]:
+    """(net id, sample field, value) for the mapped variables of these units."""
+    for nid, entries in _replication_entries(body):
+        if nid not in heroes:
+            continue
+        for e in entries:
+            field = (REPLICATION_FIELDS.get(e.get("name")) if e.get("name") else
+                     _REPLICATION_INDEX.get((e.get("primary_index"), e.get("secondary_index"))))
+            value = _replication_value(e.get("data"))
+            if field and value is not None:
+                yield nid, field, value
+
+
+def _path_pos(p: dict) -> dict:
+    return {"x": float(p["x"]) + _MAP_CENTRE[0], "y": float(p["z"]) + _MAP_CENTRE[1]}
+
+
+def _turret(name: str) -> dict | None:
+    """What a turret is, in the words from_timeline uses. None for the fountains."""
+    m = _TURRET_NAME.match(name or "")
+    if not m:
+        return None
+    team, side, number = 100 * int(m[1]), m[2], int(m[3])
+    building, lane = (_CENTRE_TURRETS[number] if side == "C" else
+                      (_SIDE_TURRETS[number], _LANES[side]))
+    return {"building": building, "team": team, "lane": lane}
+
+
 def fetch(filename: str, local_dir: str | None = None) -> str:
     """Download one file from the dataset (needs huggingface_hub + network)."""
     from huggingface_hub import hf_hub_download  # noqa: deferred import
@@ -147,58 +217,49 @@ def convert(packets: list[dict], *, patch: str | None = None,
     doc = new_document("decoded_replay", dataset=HF_REPO, patch=patch,
                        notes="positions between move orders are interpolated "
                              "at constant speed; samples have approx=true")
-    norm = [normalize_packet(p) for p in packets]
-    norm.sort(key=lambda tp: float(tp[1].get("time", 0.0)))
+    timed = list(_on_the_clock(packets))
 
     # pass 1: identities
-    net_to_pid: dict[int, int] = {}
-    heroes: list[dict] = []
-    first_pos: dict[int, dict] = {}
+    champions = {int(b["net_id"]): b.get("champion") for _, typ, b in timed if typ == "CreateHero"}
+    turrets = {int(b["net_id"]): _turret(b.get("name")) for _, typ, b in timed if typ == "CreateTurret"}
     ward_units: dict[int, str] = {}
-    for typ, b in norm:
-        if typ == "CreateHero":
-            nid = int(b["net_id"])
-            if nid not in net_to_pid:
-                pid = len(heroes) + 1
-                net_to_pid[nid] = pid
-                heroes.append({"pid": pid, "team": None, "team_source": None,
-                               "champion": b.get("champion"), "puuid": None,
-                               "riot_id": b.get("name"), "net_id": nid})
-        elif typ in ("WaypointGroup", "WaypointGroupWithSpeed"):
-            for nid_s, path in (b.get("waypoints") or {}).items():
-                nid = int(nid_s)
-                if nid in net_to_pid and nid not in first_pos and path:
-                    first_pos[nid] = _pos(path[0])
-    for h in heroes:
-        p = first_pos.get(h["net_id"])
-        if p:
-            db = math.dist((p["x"], p["y"]), _BLUE_FOUNTAIN)
-            dr = math.dist((p["x"], p["y"]), _RED_FOUNTAIN)
-            h["team"] = 100 if db < dr else 200
-            h["team_source"] = "inferred_spawn_position"
-    doc["participants"] = heroes
+    net_to_pid = {nid: i + 1 for i, nid in enumerate(sorted(champions))}
+    # The game numbers blue's five champions, then red's, like Riot's own
+    # participant ids. With any other count there is no telling the sides apart.
+    ten = len(champions) == 10
+    doc["participants"] = heroes = [
+        {"pid": pid, "team": (100 if pid <= 5 else 200) if ten else None,
+         "team_source": "net_id_order" if ten else None,
+         "champion": champions[nid], "puuid": None,
+         "riot_id": None,  # CreateHero.name is the player's name: left out on purpose
+         "net_id": nid}
+        for nid, pid in net_to_pid.items()]
 
     def unit(nid) -> str | None:
-        if nid is None:
+        nid = int(nid or 0)
+        if not nid:
             return None
-        nid = int(nid)
         return unit_for_pid(net_to_pid[nid]) if nid in net_to_pid else unit_for_net_id(nid)
 
     def is_hero(nid) -> bool:
         return nid is not None and int(nid) in net_to_pid
+
+    # Most patches lost the id of the unit that moved: paths are filed under
+    # their own length, or under one constant. Net ids start at 2**30.
+    movers = [int(k) for _, typ, b in timed if typ in _MOVES for k in b.get("waypoints") or {}]
+    movers_known = 2 * sum(m >= 2 ** 30 for m in movers) > len(movers)
 
     # pass 2: events
     events: list[dict] = []
     state: dict[int, dict] = {h["pid"]: {} for h in heroes}
     repl_samples: list[dict] = []
     unmapped_repl: Counter = Counter()
-    for typ, b in norm:
-        t = float(b.get("time", 0.0))
-        if typ in ("WaypointGroup", "WaypointGroupWithSpeed"):
-            for nid_s, path in (b.get("waypoints") or {}).items():
+    for t, typ, b in timed:
+        if typ in _MOVES:
+            for nid_s, path in (b.get("waypoints") or {}).items() if movers_known else ():
                 if include_non_hero_units or is_hero(nid_s):
                     events.append({"t": t, "type": "move", "unit": unit(nid_s),
-                                   "path": [_pos(p) for p in path],
+                                   "path": [_path_pos(p) for p in path],
                                    "with_speed": typ.endswith("Speed")})
         elif typ == "CastSpellAns":
             caster = _get(b, "caster_net_id")
@@ -247,7 +308,12 @@ def convert(packets: list[dict], *, patch: str | None = None,
                 events.append({"t": t, "type": "champion_death", "pid": net_to_pid[int(nid)]})
         elif typ in ("NPCDieMapView", "NPCDieMapViewBroadcast"):
             killed = b.get("killed_net_id")
-            if killed is not None and int(killed) in ward_units:
+            fallen = turrets.get(int(killed)) if killed is not None else None
+            if fallen:
+                events.append({"t": t, "type": "building_kill", **fallen,
+                               "killer_pid": net_to_pid.get(int(b.get("killer_net_id") or -1)),
+                               "pos": None})
+            elif killed is not None and int(killed) in ward_units:
                 events.append({"t": t, "type": "ward_killed", "ward_type": ward_units[int(killed)],
                                "unit": unit(killed), "killer_pid": net_to_pid.get(int(b.get("killer_net_id") or -1)),
                                "pos": None})
@@ -256,8 +322,8 @@ def convert(packets: list[dict], *, patch: str | None = None,
                                "killer_unit": unit(b.get("killer_net_id")),
                                "broadcast": typ.endswith("Broadcast")})
         elif typ == "SpawnMinion":
-            key = (b.get("name") or b.get("skin_name") or "").lower().replace(" ", "")
-            ward = next((v for k, v in _WARD_NAMES.items() if k in key), None)
+            key = (b.get("skin_name") or b.get("name") or "").lower().replace(" ", "")
+            ward = next((v for k, v in _WARD_SKINS.items() if k in key), None)
             if ward:
                 ward_units[int(b["net_id"])] = ward
                 events.append({"t": t, "type": "ward_placed", "ward_type": ward,
@@ -299,36 +365,31 @@ def convert(packets: list[dict], *, patch: str | None = None,
                 events.append({"t": t, "type": "item_use", "pid": net_to_pid[int(nid)],
                                "slot": b.get("slot"), "item_id": None})
         elif typ in ("Replication", "ReplicationData"):
-            for nid, entries in _replication_entries(b):
-                if not is_hero(nid):
-                    continue
+            for nid, field, value in hero_state(b, net_to_pid):
                 pid = net_to_pid[nid]
-                changed = {}
-                for ent in entries:
-                    name, val = ent.get("name"), _replication_value(ent.get("data"))
-                    field = REPLICATION_FIELDS.get(name)
-                    if field is None:
-                        unmapped_repl[name] += 1
-                    elif val is not None:
-                        changed[field] = val
-                if changed:
-                    state[pid].update(changed)
-                    repl_samples.append({"t": t, "pid": pid, **{k: v for k, v in changed.items()
-                                                                 if not k.startswith("_")}})
+                state[pid][field] = value
+                if not field.startswith("_"):
+                    repl_samples.append({"t": t, "pid": pid, field: value})
+            unmapped_repl.update(e["name"] for nid, entries in _replication_entries(b) if is_hero(nid)
+                                 for e in entries if e.get("name") and e["name"] not in REPLICATION_FIELDS)
         # CreateHero/CreateNeutral/CreateTurret: identities only for now.
 
-    events.sort(key=lambda e: e["t"])
+    # A champion's timers come as one snapshot a minute. The older set has them
+    # for one champion at most and always at zero: blanks, not spells ready to cast.
+    if not any(e["type"] == "cooldown_set" and e["cooldown"] for e in events):
+        events = [e for e in events if e["type"] != "cooldown_set"]
     doc["events"] = events
 
     # samples: resampled hero positions + replication snapshots carried forward
     doc["samples"] = _resample(events, heroes, repl_samples, position_hz)
 
-    duration = max((float(b.get("time", 0)) for _, b in norm), default=None)
-    doc["result"] = {"winning_team": None, "duration_s": duration}
+    # Where the recording stops, which need not be where the game did.
+    doc["source"]["recorded_until_s"] = timed[-1][0] if timed else None
     doc["source"]["unmapped_replication_names"] = dict(unmapped_repl.most_common(50))
 
     cov = doc["coverage"]
-    seen = {typ for typ, _ in norm}
+    seen = {typ for _, typ, _ in timed}
+    kept = {e["type"] for e in events}
     whose = {} if include_non_hero_units else {"notes": "only events involving a champion were kept"}
 
     def cover(channel: str, packet_types: tuple[str, ...], entry: dict) -> None:
@@ -337,33 +398,39 @@ def convert(packets: list[dict], *, patch: str | None = None,
         cov[channel] = entry if seen & set(packet_types) else {
             "status": "absent", "notes": f"no {' or '.join(packet_types)} packets in this match"}
 
-    orders = ("WaypointGroup", "WaypointGroupWithSpeed")
-    cover("positions", orders, {"status": "sampled", "interval_s": 1.0 / position_hz,
-                                "notes": "interpolated from move orders; heroes in enemy fog may be stale"})
+    if movers_known:
+        cov["positions"] = {"status": "sampled", "interval_s": 1.0 / position_hz,
+                            "notes": "interpolated from move orders; heroes in enemy fog may be stale"}
+        cov["movement_orders"] = {"status": "full", **whose}
+    else:
+        for ch in ("positions", "movement_orders"):
+            cov[ch] = {"status": "absent", "notes": "move packets don't say which unit moved; "
+                                                    "casts and attacks still carry exact positions"}
     have = {k for s in repl_samples for k in s}
     for ch, fields in (("health", "hp"), ("mana", "mana"), ("gold", "gold"),
                        ("xp_level", "level"), ("cs", "cs")):
-        cov[ch] = ({"status": "partial", "notes": "from Replication packets on change; UNVERIFIED names"}
+        cov[ch] = ({"status": "partial", "notes": "from Replication packets, on change only"}
                    if fields in have else {"status": "absent", "notes": "no mapped Replication name seen"})
-    cover("movement_orders", orders, {"status": "full", **whose})
     cover("ability_casts", ("CastSpellAns",), {"status": "full", **whose})
     cover("basic_attacks", ("BasicAttackPos",), {"status": "full", **whose})
-    cover("cooldowns", ("DoSetCooldown",), {"status": "full"})
+    cov["cooldowns"] = ({"status": "sampled", "interval_s": 60.0} if "cooldown_set" in kept else
+                        {"status": "absent", "notes": "no timers, but each cast carries its spell's cooldown"})
     cover("damage", ("UnitApplyDamage",), {"status": "full", **whose})
     cover("fog", ("EnterFog", "LeaveFog"), {"status": "full", **whose})
     cover("item_actions", ("BuyItem", "RemoveItem", "SwapItem", "UseItem"),
           {"status": "partial", "notes": "RemoveItem does not say sold vs consumed"})
     cover("kills", ("HeroDie",), {"status": "partial", "notes": "HeroDie has no killer; derive from damage"})
-    cov["wards"] = ({"status": "partial", "notes": "owner unknown; ward names UNVERIFIED"} if ward_units
-                    else {"status": "absent", "notes": "no SpawnMinion name matched a known ward"})
-    cov["objectives"] = {"status": "absent", "notes": "derivable from unit_death of neutral/turret units (TODO)"}
+    cov["wards"] = ({"status": "partial", "notes": "owner unknown" if "ward_killed" in kept else
+                     "owner unknown, and no ward's end was recorded"} if "ward_placed" in kept
+                    else {"status": "absent", "notes": "no SpawnMinion packet matched a known ward"})
+    cov["objectives"] = ({"status": "partial", "notes": "turrets only; no monsters or inhibitors yet"} if turrets
+                         else {"status": "absent", "notes": "no CreateTurret packets in this match"})
     if include_non_hero_units:
         cov["unit_deaths"] = {"status": "full"}
         cov["minion_spawns"] = {"status": "full"}
     cov["skill_points"] = {"status": "absent", "notes": "level per cast only; no skill-up packet"}
-    cov["match_result"] = {"status": "absent", "notes": "not in packets; join on Riot match id if known"}
     cov["champion_stats"] = {"status": "absent"}
-    return doc
+    return outcome.settle(doc)
 
 
 def _resample(events: list[dict], heroes: list[dict], repl: list[dict], hz: float) -> list[dict]:
@@ -470,9 +537,14 @@ def main(argv=None):
         os.makedirs(a.out_dir, exist_ok=True)
         patch = a.patch or os.path.basename(os.path.dirname(os.path.abspath(a.path))) or None
         base = os.path.basename(a.path).split(".")[0]
-        bad = n = 0
+        bad = skipped = n = 0
         for k, packets in enumerate(iter_matches(a.path, a.max_games)):
-            doc = convert(packets, patch=patch, include_non_hero_units=a.all_units, position_hz=a.hz)
+            try:
+                doc = convert(packets, patch=patch, include_non_hero_units=a.all_units, position_hz=a.hz)
+            except ValueError as e:
+                skipped += 1
+                print(f"match {k}: {e}", file=sys.stderr)
+                continue
             doc["source"]["match_id"] = f"{patch}/{base}#{k}"
             errs = validate(doc)
             if errs:
@@ -483,7 +555,7 @@ def main(argv=None):
             with gzip.open(os.path.join(a.out_dir, f"{name}.json.gz"), "wt") as out:
                 json.dump(doc, out)
             n += 1
-        print(f"wrote {n} matches, {bad} with schema errors", file=sys.stderr)
+        print(f"wrote {n} matches, {bad} with schema errors, skipped {skipped}", file=sys.stderr)
 
 
 if __name__ == "__main__":
