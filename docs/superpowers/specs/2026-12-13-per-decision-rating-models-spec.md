@@ -24,7 +24,7 @@ What this commits us to, said out loud:
 
 ### 2.1 Currency: calibrated win probability
 
-`V(s)` is a calibrated estimate of P(team wins | state `s`), trained on all anchors from the private corpus. Inputs are the per-minute frame state (all 10 participants' gold, XP, level, position, `championStats` incl. health/power, items held, structures, objectives, minute, patch). Calibration is a hard requirement (ECE reported per minute bucket), because every gap is a difference of two `V` values.
+`V(s)` is a calibrated estimate of P(team wins | state `s`), trained on all anchors from the private corpus. Inputs are the per-minute frame state (all 10 participants' gold earned, XP, level, position, `championStats` incl. health/power, items held, structures, objectives, minute, patch). Calibration is a hard requirement (ECE reported per minute bucket), because every gap is a difference of two `V` values. Use gold earned, not gold in hand: shopping empties the purse, so a `V` that reads it rewards or punishes the recall itself. Gold in hand belongs in a family's own inputs.
 
 Implication: a mistake in a game that is already 95% decided moves `V` very little. Measured in raw probability, stomps produce almost no lessons, and losing players get fewer, smaller ratings. **Proposal:** report gaps in **log-odds** (`logit V`) as the primary unit and show probability only in UI copy. Unsaid consequence of not doing this: the product quietly stops coaching players in lopsided games, which are most low-elo games.
 
@@ -98,6 +98,7 @@ Timeline facts this depends on (checked against `example/ex_timeline`): 15 event
 - **Decision point:** every minute anchor where `p` is alive and not at base.
 - **Action space:** `{recall within the next 60 s, stay}`. Binary, framed as a hazard.
 - **Label (inferred, not observed):** a recall is inferred when `p` makes a purchase outside the window from their own death to 30 s after they respawn (players shop while dead), and after the opening purchases, or when `p`'s next frame position is in the fountain without a death. Recalls with no purchase and no frame landing at base are **invisible**, which biases the label towards "stay". Measure this miss rate on a sample with replay data before trusting the family.
+- **Deaths before a recall:** only a player who lives long enough can recall, so counting every death as "stay" makes staying look worse than it is. Treat recall and death as two competing events with their exact times. A simpler version counts a death as "recall" as often as that player would have recalled in the rest of the minute.
 - **Inputs:** current gold, health and power, items affordable, position, positions of all players, minute, objective respawn timers (derived from `ELITE_MONSTER_KILL`), tower state.
 - **Horizon:** `H` = 3 min.
 - **Data gap:** wave state is what coaches judge recall by, and the timeline only has cumulative CS. Without replay data the model can learn "recall when gold and HP say so" but not "recall on a crashed wave". State this limitation in any lesson this family produces.
@@ -108,7 +109,7 @@ Timeline facts this depends on (checked against `example/ex_timeline`): 15 event
 - **Decision point:** every minute anchor.
 - **Action space:** the zone `p` occupies at the next anchor (`t+1`).
 - **Inputs:** all players' positions, health, power, levels, gold, items, objective timers, structures.
-- **Horizon:** `H` = 2 min.
+- **Horizon:** `H` = 2 min, counted from `t+1`. `Q` takes the board at `t+1` instead of `t`, without `p`'s own position, which is the action. Where `p` stands at `t+1` is partly the result of the minute before: winning a fight leaves a player deep in enemy territory, and dying leaves them at base. Scoring from `t` would mostly reward having already won. Unsaid consequence: the rating covers being in a zone, not the risk of getting there.
 - **What "position at the next anchor" means:** one sample per minute, not where `p` spent the minute. A player who walked bot and back is labelled by where they were at the tick. Rating this family on timeline data rates *snapshot destinations*, not rotations.
 - **Fog:** the timeline gives everyone's true position. A model trained on full information recommends moves the player could not have known to make. **Proposal:** train two `Q` models: one with enemy positions masked except where a vision proxy holds (near an allied champion, near a recent ward event or kill), one with full information. The masked one gives the lesson ("what you should have done with what you knew"). The difference between them is the value of information, which can become a separate "vision" insight later. This matches the 2026-11-21 decision that approximate vision is acceptable for training.
 - **Credit:** zone value depends heavily on teammates' zones. v1 rates `p`'s zone with teammates' next zones **held at their actual values**. This answers "given what your team did, where should you have been", which is the coachable question, but it means the model never suggests coordinated changes.
