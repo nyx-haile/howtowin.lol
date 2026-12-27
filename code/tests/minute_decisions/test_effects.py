@@ -14,8 +14,9 @@ def test_binary_choice_recovers_an_effect_that_depends_on_the_situation():
     effect = 0.3 * ctx[:, 1]
     hat = ctx[:, 0] + p * effect                           # E[y | situation]
     y = ctx[:, 0] + taken * effect + rng.normal(size=len(p)) * 0.5
-    r = E.binary_choice(taken, p, y, hat, match, ctx, ["a", "b"])
+    r = E.binary_choice(taken, p, y, hat, match, ctx, ["a", "b"], split=(ctx[:, 1], [0]))
     assert abs(r["average_effect"]["mean"]) < 0.02
+    assert [b["effect"] for b in r["bands"]] == pytest.approx([-0.24, 0.24], abs=0.03)
     assert dict((n, w) for n, w, _ in r["largest_weights"])["b"] == pytest.approx(0.3, abs=0.03)
     assert r["beats_one_rule_for_all"]["low"] > 0.08       # E|0.3 z| is 0.24, half of it beats a fixed rule
 

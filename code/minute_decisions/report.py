@@ -38,7 +38,10 @@ def recall_report(t: Minutes, v: np.ndarray, *, drop: tuple[str, ...] = ()) -> d
     plan, p_plan = E.planned(took, died, p_took, p_died)
     ctx, names = F.contexts(t, s, rows)
     coin = (np.random.default_rng(1).random(len(rows)) < p_plan).astype(np.float32)
-    test = lambda choice, p, y, hat: E.binary_choice(choice, p, y, hat, match, ctx, names)
+    # Spending gold is the main reason to recall, so a real effect should not
+    # be largest when there is nothing to spend.
+    purse = (s["unspent"][rows], [300, 600, 900, 1300, 1800])
+    test = lambda choice, p, y, hat: E.binary_choice(choice, p, y, hat, match, ctx, names, split=purse)
     return {
         "taken_share": float(took.mean()), "died_first_share": float(died.mean()),
         "board_3_min_later": test(plan, p_plan, later, y_hat),

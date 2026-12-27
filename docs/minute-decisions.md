@@ -25,7 +25,7 @@ private.
 2. **Position is a result as well as a choice.** Players stand in the enemy base
    because they just won a fight. `zone_report` scores the minute before the
    position was recorded, which being there can't have caused, next to the
-   minutes after it.
+   minutes after it. That rates being in a zone, not the risk of getting there.
 3. **Shopping empties the purse.** If the win model values unspent gold, it
    punishes the recall itself, so the player's own purse is left out.
 

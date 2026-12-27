@@ -157,9 +157,12 @@ class Effects:
             for _ in range(n)])
 
 
-def binary_choice(taken, p, y, y_hat, match, ctx, names, seed: int = 0) -> dict:
+def binary_choice(taken, p, y, y_hat, match, ctx, names, *, split=None, seed: int = 0) -> dict:
     """A yes/no choice: its average effect, whether the situation changes it,
-    and what following the better-rated option would have been worth."""
+    and what following the better-rated option would have been worth.
+
+    split: (values, edges) also reports the effect in each band of `values`.
+    """
     ok = (p >= SUPPORT) & (p <= 1 - SUPPORT)
     t, p, y, y_hat, g = (np.asarray(a, np.float64)[ok] for a in (taken, p, y, y_hat, match))
     g = g.astype(int)
@@ -188,7 +191,17 @@ def binary_choice(taken, p, y, y_hat, match, ctx, names, seed: int = 0) -> dict:
     low, high = np.quantile(each, 0.1, axis=1), np.quantile(each, 0.9, axis=1)
     gap_low = np.where(t[some] > 0, -high, low)       # surely better to have done the other thing
     full = fit.solve(np.ones(fit.blocks))
+    bands = []
+    if split is not None:
+        edges = [-np.inf, *split[1], np.inf]
+        for lo, hi in zip(edges, edges[1:]):
+            q = (split[0][ok] >= lo) & (split[0][ok] < hi)
+            if q.sum() > 1000:
+                r = summary((yes - no)[q], g[q])
+                bands.append({"from": None if lo == -np.inf else lo, "decisions": int(q.sum()),
+                              "effect": r["mean"], "se": r["se"]})
     return {
+        "bands": bands, "advises_it": float(advised.mean()),
         "decisions": int(ok.sum()), "games": int(len(np.unique(g))), "supported": float(ok.mean()),
         "average_effect": {"mean": float(average), "se": float(se)},
         "held_out_r2_gain": summary((ry ** 2 - (ry - effect * rt) ** 2) / base, g),
