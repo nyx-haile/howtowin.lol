@@ -38,6 +38,7 @@ def game():
     (["SpellDamage", "MagicPenetration"], "<b>15</b> Magic Penetration", "pen"),
     (["Health", "Damage"], "", "bruiser"),
     (["SpellDamage", "ManaRegen"], "", "support"),
+    (["Health", "SpellDamage", "Mana", "ManaRegen"], "", "bruiser"),
 ])
 def test_item_jobs(tags, text, job):
     assert item_job(item("x", 3000, tags, text)) == job

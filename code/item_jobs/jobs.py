@@ -52,7 +52,9 @@ def item_job(item: dict) -> str | None:
 
     if "Wounds" in text:
         return "antiheal"
-    if "Heal and Shield Power" in text or {"ManaRegen", "SpellDamage"} <= tags:
+    if "Heal and Shield Power" in text or (
+        {"ManaRegen", "SpellDamage"} <= tags and "Mana" not in tags  # Rod of Ages has both
+    ):
         return "support"
     if resist["Armor"] and resist["Magic Resist"]:
         # Aura items carry both resists for the team; Jak'Sho carries both for you.
