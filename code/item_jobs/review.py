@@ -12,13 +12,15 @@ from .riot import player_dir
 
 PLAY_FORWARD_S = HORIZON_MIN * 60
 SIDES = {100: "blue", 200: "red"}
+MAX_ECE = 0.02     # calibration error, overall and in every five-minute bucket
 MAX_PATCH_AGE = 2  # items change; older evidence is shown but never called clear
 
 
 def proven(meta: dict) -> bool:
     """Did the model pass its own held-out checks? If not, it makes no claims."""
     choice, fake = meta["choice"], meta["placebo"]
-    return (choice["choice_r2_90"][0] > 0
+    return (all(v["ece"] <= MAX_ECE for v in meta["value"].values())
+            and choice["choice_r2_90"][0] > 0
             and choice["policy_gain_90"][0] > 0
             and fake["verdicts"]["clear"] <= 0.01 * fake["rated"])
 
@@ -138,7 +140,10 @@ def review_player(root: Path, riot_id: str, model_path: Path, dragon_dir: Path, 
         if book is None:
             print(f"skipped {path.stem}: no item list for patch {patch} in {dragon_dir}")
             continue
-        pid = next(p["participantId"] for p in info["participants"] if p["puuid"] == puuid)
+        pid = next((p["participantId"] for p in info["participants"] if p["puuid"] == puuid), None)
+        if pid is None:  # Riot encrypts player ids per key
+            print(f"skipped {path.stem}: saved with a different API key; delete it and fetch again")
+            continue
         r = review(saved["match"], saved["timeline"], pid, book, trained)
         if r is None:
             print(f"skipped {path.stem}: no completed items to review")

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 test('an item choice goes from pause to comparison', async ({ page }) => {
-	await page.goto('/items/NA1_5081314144-3');
+	await page.goto('/items/sample-3');
 	await page.getByRole('button', { name: /Skip to the choice/ }).click();
 	const lock = page.getByRole('button', { name: /Lock it in/ });
 	await expect(lock).toBeDisabled();

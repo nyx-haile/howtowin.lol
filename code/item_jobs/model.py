@@ -97,7 +97,7 @@ def outcome_logit(logits: np.ndarray, frame: int, sign: int, won: bool) -> float
 
 def table(games: list[Game], logits: list[np.ndarray]) -> dict[str, np.ndarray]:
     rows: dict[str, list] = {k: [] for k in (
-        "match", "champion", "item", "job", "slot", "role", "before", "after",
+        "match", "player", "champion", "item", "job", "slot", "role", "before", "after",
         "lane_gold", "own_gold", "level", "context")}
     for g, v in zip(games, logits):
         for d in g.decisions:
@@ -108,7 +108,7 @@ def table(games: list[Game], logits: list[np.ndarray]) -> dict[str, np.ndarray]:
             rows["before"].append(before)
             rows["after"].append(outcome_logit(v, d["frame"], d["sign"], (d["sign"] > 0) == g.blue_won))
             rows["context"].append(ctx)
-            for k in ("champion", "item", "job", "slot", "role", "lane_gold", "own_gold", "level"):
+            for k in ("player", "champion", "item", "job", "slot", "role", "lane_gold", "own_gold", "level"):
                 rows[k].append(d[k])
     return {k: np.array(v) for k, v in rows.items()}
 

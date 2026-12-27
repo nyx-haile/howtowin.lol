@@ -37,6 +37,13 @@ def test_unproven_model_makes_no_claims():
         assert all(o["effect"] is None for o in m["options"])
 
 
+def test_miscalibrated_model_is_not_proven():
+    meta = demo_model()[3]
+    assert proven(meta)
+    meta["value"]["10-15 min"] = {"ece": 0.03}
+    assert not proven(meta)
+
+
 def test_model_from_an_older_patch_makes_no_claims():
     value, jobs, habits, meta = demo_model()
     meta["patches"] = {"14.10": 1}
@@ -115,6 +122,20 @@ def test_riot_id_to_reviews(riot, tmp_path):
     assert n == 1
     saved = json.loads(next((tmp_path / "out").glob("*.json")).read_text())
     assert saved["playerId"] == AKSHAN and not saved["illustrative"]
+
+
+def test_games_saved_with_another_key_are_skipped(tmp_path):
+    folder = tmp_path / "players" / "a_b"
+    folder.mkdir(parents=True)
+    (folder / "player.json").write_text(json.dumps({"puuid": "other"}))
+    (folder / "NA1_1.json").write_text(json.dumps({"match": MATCH, "timeline": TIMELINE}))
+    save(tmp_path / "m.npz", *demo_model())
+    dragon = tmp_path / "dragon" / "14.15.1"
+    dragon.mkdir(parents=True)
+    (dragon / "item.json").write_text(json.dumps(
+        {"data": {str(k): v for k, v in demo_book().items.items()}}))
+    assert review_player(tmp_path / "players", "A#B", tmp_path / "m.npz",
+                         tmp_path / "dragon", tmp_path / "out") == 0
 
 
 def test_bad_key_is_explained(riot, tmp_path):

@@ -39,6 +39,7 @@ MAX_RATED = 100_000  # rating is per decision and slow; this many is plenty
 def choice_report(t: dict, seed: int = 0) -> dict:
     """Fit on four fifths of games, rate and score the remaining fifth, five times."""
     folds = fold_of(t["match"])
+    unseen = np.zeros(len(folds), dtype=bool)  # player has no game in the training folds
     n = len(t["job"])
     verdicts = np.full(n, "", dtype=object)
     gain, base, dr, half = np.zeros(n), np.zeros(n), np.full(n, np.nan), []
@@ -48,6 +49,7 @@ def choice_report(t: dict, seed: int = 0) -> dict:
             continue
         train = {key: v[tr] for key, v in t.items()}
         test = {key: v[te] for key, v in t.items()}
+        unseen[te] = ~np.isin(test["player"], train["player"])
         model, habits = JobModel.fit(train, seed), Habits.fit(train)
 
         # Does knowing the choice predict the outcome better than the board alone?
@@ -92,6 +94,10 @@ def choice_report(t: dict, seed: int = 0) -> dict:
         "rated": int((verdicts != "").sum()),
         "choice_r2": float(gain.sum() / base.sum()),
         "choice_r2_90": [float(np.quantile(r2, q)) for q in (0.05, 0.95)],
+        "unseen_players": {
+            "decisions": int(unseen.sum()),
+            "choice_r2": float(gain[unseen].sum() / base[unseen].sum()) if unseen.any() else None,
+        },
         "policy_gain_logits": float(dr[ok].mean()),
         "policy_gain_90": [float(np.quantile(boots, q)) for q in (0.05, 0.95)],
         "verdicts": {v: int((verdicts == v).sum()) for v in ("clear", "close", "thin")},
@@ -116,6 +122,6 @@ def smallest_visible_gap(model: JobModel, t: dict) -> dict:
     """Half-width of a typical 80% interval between two jobs, in log-odds."""
     mid = np.median(t["context"], 0)
     _, d = model.effects(3, mid)
-    return {f"{JOBS[a]} vs {JOBS[b]}": float(np.quantile(d[:, a] - d[:, b], 0.9)
-                                             - np.quantile(d[:, a] - d[:, b], 0.1)) / 2
-            for a, b in [(0, 2), (0, 5), (2, 3), (4, 5)]}
+    return {f"{a} vs {b}": float(np.quantile(d[:, JOBS.index(a)] - d[:, JOBS.index(b)], 0.9)
+                                             - np.quantile(d[:, JOBS.index(a)] - d[:, JOBS.index(b)], 0.1)) / 2
+            for a, b in [("damage", "pen"), ("damage", "mr"), ("pen", "antiheal"), ("armor", "mr")]}

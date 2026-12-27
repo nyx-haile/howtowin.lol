@@ -163,6 +163,7 @@ def extract(match: dict, timeline: dict, book: ItemBook, *, for_review: bool = F
                 "slot": min(slot, 4),
                 "role": ROLES.index(me["teamPosition"]),
                 "champion": me["championName"],
+                "player": me["puuid"],
                 "sign": 1 if pid <= 5 else -1,
                 "context": _context(tl["frames"][i], pid, float(minutes[i])),
                 "lane_gold": (mine["totalGold"] - theirs["totalGold"]) / 1000,
