@@ -9,6 +9,7 @@ export type ItemJob =
 	| 'damage'
 	| 'bruiser'
 	| 'pen'
+	| 'flatpen'
 	| 'antiheal'
 	| 'armor'
 	| 'mr'

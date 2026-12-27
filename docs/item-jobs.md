@@ -16,6 +16,13 @@ The checks, always on games held out of the fit (`evaluate.py`):
 - Always taking the top-rated job would have gone better.
 - Shuffled choices give almost no "clear" verdicts.
 
+`proven()` tests all of these. Folds split by game. The report also scores the
+choices of players who appear in no training game, but does not gate on it:
+ladder games share too many players to split cleanly by both.
+
+Percent and flat penetration are separate jobs. Percent gains value as enemy
+resistances rise and flat loses it, so one pooled effect would cancel out.
+
 Results are kept out of this repository, because it is public and training
 results are private. A real possible outcome is that item gaps are small and
 "one move far better" is rare for items.
@@ -49,9 +56,14 @@ cells, and keeps builds varied, which Riot's policy asks of products.
 
 1. `extract.py`: each completed item is a decision. Its state is the last minute
    mark before the purchase, which is also where the replay pauses.
+   Many parts are often bought by then, so training also scores the same
+   decisions from the minute mark before their first part (`first_part`). That
+   asks the question while it is still open, but judges it later, and items
+   that were started and never finished are missing from both.
 2. `ValueModel`: logistic win probability from gold, XP, kills, towers and
    objectives.
-3. `JobModel`: the change in win log-odds 4 minutes later. Outcome and choice are
+3. `JobModel`: the change in win log-odds 4 minutes later (10 from the first
+   part). Outcome and choice are
    first regressed on the situation and champion, out of fold, and only the
    leftovers are compared. Whole games are resampled for the intervals.
 4. `rate()`: "clear" needs an interval above 0.25 log-odds and a 0.15 lead over
@@ -67,7 +79,8 @@ cells, and keeps builds varied, which Riot's policy asks of products.
 | Rebalance the corpus first | `crawl` collects Iron to Diamond evenly | `riot.py` |
 
 Different from the spec: the choice is the completed item's job, not the exact
-item, and it is judged at the purchase, not at the first component.
+item, and the replay asks at the purchase, not at the first component. Training
+reports both, in `report["at"]`, so the better one can be picked on evidence.
 
 ## Running it
 

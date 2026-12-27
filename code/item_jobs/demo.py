@@ -27,14 +27,14 @@ _ITEMS = {
     3072: ("Bloodthirster", ["Damage", "LifeSteal"], ""),
     3508: ("Essence Reaver", ["Damage", "CriticalStrike"], ""),
     6673: ("Immortal Shieldbow", ["Damage", "CriticalStrike"], ""),
-    3036: ("Lord Dominik's Regards", ["Damage", "CriticalStrike", "ArmorPenetration"], ""),
-    6676: ("The Collector", ["Damage", "CriticalStrike", "ArmorPenetration"], ""),
+    3036: ("Lord Dominik's Regards", ["Damage", "CriticalStrike", "ArmorPenetration"], "35% Armor Penetration"),
+    6676: ("The Collector", ["Damage", "CriticalStrike", "ArmorPenetration"], "10 Lethality"),
     3033: ("Mortal Reminder", ["Damage", "CriticalStrike", "ArmorPenetration"], "Wounds"),
     3026: ("Guardian Angel", ["Armor", "Damage"], "45 Armor"),
     3156: ("Maw of Malmortius", ["SpellBlock", "Damage"], "40 Magic Resist"),
     3139: ("Mercurial Scimitar", ["SpellBlock", "Damage"], "40 Magic Resist"),
 }
-_USUAL = {"damage": [3031, 3072, 6673], "pen": [3036, 6676], "antiheal": [3033],
+_USUAL = {"damage": [3031, 3072, 6673], "pen": [3036], "flatpen": [6676], "antiheal": [3033],
           "armor": [3026], "mr": [3156, 3139]}
 
 
@@ -61,13 +61,13 @@ def demo_model() -> tuple:
     sd = dict(enemy_physical_share=0.15, enemy_armor=16, enemy_mr=8, enemy_health=350,
               enemy_sustain=10, own_armor=20, own_mr=8, ahead=1.2, minute=6)
     counts = np.full((R, 5, J), 0.0)
-    for job, n in {"damage": 2400, "pen": 1500, "antiheal": 600, "armor": 300, "mr": 420}.items():
+    for job, n in {"damage": 2400, "pen": 1500, "flatpen": 500, "antiheal": 600, "armor": 300, "mr": 420}.items():
         counts[:, :, JOB_INDEX[job]] = n
     champ = counts[0] / 20
     keys = [f"{c}|{r}" for c in PLAYERS.values() for r in ROLES]
     habits = Habits(counts, {k: champ for k in keys}, {k: _USUAL for k in keys})
     good = {"choice_r2_90": [1, 1], "policy_gain_90": [1, 1]}
-    meta = {"games": 0, "patches": {"14.15": 1}, "choice": good,
+    meta = {"at": "purchase", "games": 0, "patches": {"14.15": 1}, "value": {"overall": {"ece": 0.0}}, "choice": good,
             "placebo": {"verdicts": {"clear": 0}, "rated": 1}}
     vec = lambda d: np.array([float(d[k]) for k in CONTEXT])
     value = ValueModel(np.array([0.25, 0.3, 0.1, 0, 0.1, 0.3, 0.1, 0.5, 0.5] + [0.0] * 10))
@@ -81,6 +81,7 @@ def main() -> None:
     for pid in PLAYERS:
         r = review(match, timeline, pid, demo_book(), demo_model())
         r["illustrative"] = True
+        r["replay"]["matchId"] = "sample"  # the real id would lead to its players
         path = OUT / f"{r['replay']['matchId']}-{pid}.json"
         path.write_text(json.dumps(r, separators=(",", ":")) + "\n")
         for m in r["moments"]:

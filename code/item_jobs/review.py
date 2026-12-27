@@ -10,15 +10,16 @@ from .jobs import JOBS, LABELS, ItemBook
 from .model import load, rate
 from .riot import player_dir
 
-PLAY_FORWARD_S = HORIZON_MIN * 60
 SIDES = {100: "blue", 200: "red"}
+MAX_ECE = 0.02     # calibration error, overall and in every five-minute bucket
 MAX_PATCH_AGE = 2  # items change; older evidence is shown but never called clear
 
 
 def proven(meta: dict) -> bool:
     """Did the model pass its own held-out checks? If not, it makes no claims."""
     choice, fake = meta["choice"], meta["placebo"]
-    return (choice["choice_r2_90"][0] > 0
+    return (all(v["ece"] <= MAX_ECE for v in meta["value"].values())
+            and choice["choice_r2_90"][0] > 0
             and choice["policy_gain_90"][0] > 0
             and fake["verdicts"]["clear"] <= 0.01 * fake["rated"])
 
@@ -77,9 +78,11 @@ def review(match: dict, timeline: dict, pid: int, book: ItemBook, trained: tuple
     logits = value.logit(game.states, game.minutes)
     trust, current = proven(meta), patch_is_current(game.patch, meta["patches"])
     moments = []
+    at = meta["at"]
     for d in mine:
-        before = float(d["sign"] * logits[d["frame"]])
-        context = list(d["context"])
+        when = d[at]
+        before = float(d["sign"] * logits[when["frame"]])
+        context = list(when["context"])
         context[CONTEXT.index("ahead")] = before
         r = rate(jobs, habits, champion=d["champion"], role=d["role"], slot=d["slot"],
                  context=context, job=d["job"])
@@ -90,7 +93,7 @@ def review(match: dict, timeline: dict, pid: int, book: ItemBook, trained: tuple
         elif verdict != "thin" and not current:
             verdict, reason = "unproven", "patch"
         moments.append({
-            "t": round(float(game.minutes[d["frame"]]) * 60),
+            "t": round(float(game.minutes[when["frame"]]) * 60),
             "boughtAt": round(d["t"]),
             "slot": d["slot"] + 1,
             "item": {"id": d["item"], "name": book.name(d["item"])},
@@ -113,7 +116,7 @@ def review(match: dict, timeline: dict, pid: int, book: ItemBook, trained: tuple
         "schema": "howl.item_review/1",
         "playerId": pid,
         "team": "blue" if pid <= 5 else "red",
-        "playForwardS": PLAY_FORWARD_S,
+        "playForwardS": HORIZON_MIN[at] * 60,
         "illustrative": False,
         "evidence": {"games": meta["games"], "patches": sorted(meta["patches"])},
         "moments": moments,
@@ -138,7 +141,10 @@ def review_player(root: Path, riot_id: str, model_path: Path, dragon_dir: Path, 
         if book is None:
             print(f"skipped {path.stem}: no item list for patch {patch} in {dragon_dir}")
             continue
-        pid = next(p["participantId"] for p in info["participants"] if p["puuid"] == puuid)
+        pid = next((p["participantId"] for p in info["participants"] if p["puuid"] == puuid), None)
+        if pid is None:  # Riot encrypts player ids per key
+            print(f"skipped {path.stem}: saved with a different API key; delete it and fetch again")
+            continue
         r = review(saved["match"], saved["timeline"], pid, book, trained)
         if r is None:
             print(f"skipped {path.stem}: no completed items to review")

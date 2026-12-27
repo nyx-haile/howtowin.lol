@@ -27,6 +27,7 @@ def world(effect: float, games: int = 3000, seed: int = 0) -> dict:
     after += effect * ctx[:, AD] * ((job == ARMOR) * 1.0 - (job == MR))
     return {
         "match": np.array([f"G{g}" for g in game]),
+        "player": np.array([f"P{i}" for i in range(n)]),
         "champion": rng.choice(["A", "B", "C"], n), "item": job + 3000, "job": job,
         "slot": rng.integers(0, 2, n), "role": rng.integers(0, 2, n),
         "before": ctx[:, AHEAD], "after": after,

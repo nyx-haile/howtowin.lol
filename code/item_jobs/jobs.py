@@ -10,13 +10,14 @@ import json
 import re
 from pathlib import Path
 
-JOBS = ["damage", "bruiser", "pen", "antiheal", "armor", "mr", "health", "support"]
+JOBS = ["damage", "bruiser", "pen", "flatpen", "antiheal", "armor", "mr", "health", "support"]
 JOB_INDEX = {j: i for i, j in enumerate(JOBS)}
 
 LABELS = {
     "damage": "More damage",
     "bruiser": "Damage with some health",
-    "pen": "Get through their resistances",
+    "pen": "Get through high resistances",
+    "flatpen": "Hit low-resistance targets harder",
     "antiheal": "Cut their healing",
     "armor": "Armor",
     "mr": "Magic resist",
@@ -26,6 +27,8 @@ LABELS = {
 
 MIN_COMPLETED_GOLD = 2000
 SUMMONERS_RIFT = "11"
+# Percent penetration gains value as enemy resistances rise; flat loses it.
+_FLAT_PEN = re.compile(r"\d+ (Lethality|Magic Penetration)")
 _RESIST = re.compile(r"(\d+)\s+(Armor|Magic Resist)(?!\s*Pen)")
 
 
@@ -33,13 +36,21 @@ def _plain(description: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", description or ""))
 
 
-def item_job(item: dict) -> str | None:
-    """The single job of a completed item, or None if it isn't one."""
+def _can_buy(item: dict | None) -> bool:
+    return bool(item and item["gold"].get("purchasable") and item.get("maps", {}).get(SUMMONERS_RIFT))
+
+
+def item_job(item: dict, items: dict[int, dict] | None = None) -> str | None:
+    """The single job of a completed item, or None if it isn't one.
+
+    `items` is the whole list, to tell a component from an item that only
+    transforms by itself into one nobody can buy.
+    """
     if (
         not item.get("maps", {}).get(SUMMONERS_RIFT)
         or not item["gold"].get("purchasable")
         or item["gold"]["total"] < MIN_COMPLETED_GOLD
-        or item.get("into")
+        or any(items is None or _can_buy(items.get(int(i))) for i in item.get("into") or [])
         or "Boots" in item.get("tags", [])
         or item.get("requiredAlly")
     ):
@@ -64,7 +75,7 @@ def item_job(item: dict) -> str | None:
     if resist["Magic Resist"]:
         return "mr"
     if tags & {"ArmorPenetration", "MagicPenetration"}:
-        return "pen"
+        return "flatpen" if _FLAT_PEN.search(text) else "pen"
     offensive = tags & {"Damage", "SpellDamage", "CriticalStrike", "AttackSpeed"}
     if "Health" in tags:
         return "bruiser" if offensive else "health"
@@ -78,12 +89,15 @@ class ItemBook:
         self.version = version
         # Ids of 100000 and up are other modes' copies of the same items.
         self.items = {int(k): v for k, v in data.items() if int(k) < 100000}
-        self.jobs = {i: j for i, v in self.items.items() if (j := item_job(v))}
+        self.jobs = {i: j for i, v in self.items.items() if (j := item_job(v, self.items))}
 
     @classmethod
     def load(cls, path: str | Path) -> "ItemBook":
         doc = json.loads(Path(path).read_text())
         return cls(doc["data"], doc.get("version", ""))
+
+    def parts(self, item_id: int) -> list[int]:
+        return [int(i) for i in self.items.get(item_id, {}).get("from") or []]
 
     def name(self, item_id: int) -> str:
         return self.items.get(item_id, {}).get("name", f"Item {item_id}")

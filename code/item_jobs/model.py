@@ -1,7 +1,7 @@
 """The win-probability currency and the item-job effect model. numpy only.
 
 1. ValueModel: P(team wins | board), logistic, antisymmetric between sides.
-2. JobModel: how much each job moves the board HORIZON_MIN minutes later,
+2. JobModel: how much each job moves the board some minutes later,
    compared with other jobs in the same situation. Partially linear model:
    both the outcome and the choice are first regressed on the situation
    (cross-fitted by game), and only what is left over is compared. That removes
@@ -88,28 +88,33 @@ def fit_values(games: list[Game]) -> tuple[ValueModel, list[np.ndarray]]:
 
 # --- decisions as arrays ---------------------------------------------------
 
-def outcome_logit(logits: np.ndarray, frame: int, sign: int, won: bool) -> float:
-    after = frame + HORIZON_MIN
+def outcome_logit(logits: np.ndarray, frame: int, sign: int, won: bool, horizon: int) -> float:
+    after = frame + horizon
     if after < len(logits):
         return float(sign * logits[after])
     return LOGIT_CAP if won else -LOGIT_CAP
 
 
-def table(games: list[Game], logits: list[np.ndarray]) -> dict[str, np.ndarray]:
+def table(games: list[Game], logits: list[np.ndarray], at: str = "purchase") -> dict[str, np.ndarray]:
+    """One row per decision, described at `at` (see extract.py)."""
     rows: dict[str, list] = {k: [] for k in (
-        "match", "champion", "item", "job", "slot", "role", "before", "after",
+        "match", "player", "champion", "item", "job", "slot", "role", "before", "after",
         "lane_gold", "own_gold", "level", "context")}
     for g, v in zip(games, logits):
         for d in g.decisions:
-            before = float(d["sign"] * v[d["frame"]])
-            ctx = list(d["context"])
+            m = d[at]
+            before = float(d["sign"] * v[m["frame"]])
+            ctx = list(m["context"])
             ctx[CONTEXT.index("ahead")] = before
             rows["match"].append(g.match_id)
             rows["before"].append(before)
-            rows["after"].append(outcome_logit(v, d["frame"], d["sign"], (d["sign"] > 0) == g.blue_won))
+            rows["after"].append(outcome_logit(
+                v, m["frame"], d["sign"], (d["sign"] > 0) == g.blue_won, HORIZON_MIN[at]))
             rows["context"].append(ctx)
-            for k in ("champion", "item", "job", "slot", "role", "lane_gold", "own_gold", "level"):
+            for k in ("player", "champion", "item", "job", "slot", "role"):
                 rows[k].append(d[k])
+            for k in ("lane_gold", "own_gold", "level"):
+                rows[k].append(m[k])
     return {k: np.array(v) for k, v in rows.items()}
 
 
