@@ -86,6 +86,15 @@ def test_scoreboard_shows_the_pause_not_the_purchase():
     assert len(second["scoreboard"]) == 10
 
 
+def test_scoreboard_follows_a_model_that_asks_at_the_first_part():
+    value, jobs, habits, meta = demo_model()
+    early = rated((value, jobs, habits, {**meta, "at": "first_part"}))["moments"]
+    assert [m["t"] // 60 for m in early] == [3, 9, 16]  # 9, 16 and 19 at the purchase
+    mine = next(r for r in early[0]["scoreboard"] if r["id"] == AKSHAN)
+    parts = set(demo_book().parts(early[0]["item"]["id"]))
+    assert parts and not parts & {i["id"] for i in mine["items"]}
+
+
 def test_model_survives_saving(tmp_path):
     save(tmp_path / "m.npz", *demo_model())
     assert rated(load(tmp_path / "m.npz")) == rated()

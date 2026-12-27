@@ -178,7 +178,7 @@
 				<h2>You are {champion}</h2>
 				<p>
 					You're the one ringed in gold. This is the minute before your {label(index)}. The replay
-					stops at {clock(moment.t)}, just before you finished it.
+					stops at {clock(moment.t)}, before you finished it.
 				</p>
 				<button type="button" class="link" on:click={skip}>Skip to the choice</button>
 				<EventFeed {replay} events={played} />

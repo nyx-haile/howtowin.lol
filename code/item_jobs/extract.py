@@ -1,8 +1,14 @@
 """Turn a Riot match + timeline into win-probability states and item decisions.
 
-A decision is one completed item. Its state is the last minute mark at or
-before the purchase, so nothing the item did can leak into the state, and it
-is the same board the replay pauses on.
+A decision is one completed item, described at two moments, both minute marks:
+
+- purchase: just before the item is completed. The parts are often already
+  bought, so the choice is mostly made and the board already includes them.
+- first_part: just before the first part that went into the item is bought,
+  while the choice is still open. Unfinished items are never seen, at either
+  moment, and matter more here because more can go wrong in between.
+
+Training scores both. The replay pauses on whichever one the model used.
 """
 from __future__ import annotations
 
@@ -14,7 +20,8 @@ import numpy as np
 from .jobs import JOB_INDEX, ItemBook
 
 ROLES = ["TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY"]
-HORIZON_MIN = 4  # judge a choice by the board this many minutes later
+# Judge a choice by the board this many minutes after the moment it is described at.
+HORIZON_MIN = {"purchase": 4, "first_part": 10}
 MIN_GAME_S = 15 * 60
 RANKED_SOLO = 420
 
@@ -105,6 +112,28 @@ def _purchases(info: dict) -> dict[int, list[tuple[int, int]]]:
     return out
 
 
+def first_parts(rows: list[tuple[int, int]], book: ItemBook) -> list[int]:
+    """For each purchase, when the first part that went into it was bought."""
+    held: list[tuple[int, int]] = []  # (item, time of its first part)
+
+    def use(item: int) -> list[int]:
+        times = []
+        for part in book.parts(item):
+            match = next((h for h in held if h[0] == part), None)
+            if match:
+                held.remove(match)
+                times.append(match[1])
+            else:
+                times += use(part)
+        return times
+
+    out = []
+    for ts, item in rows:
+        out.append(min([ts, *use(item)]))
+        held.append((item, out[-1]))
+    return out
+
+
 def _context(frame: dict, pid: int, minute: float) -> list[float]:
     p = frame["participantFrames"]
     enemies = [p[str(k)] for k in (range(6, 11) if pid <= 5 else range(1, 6))]
@@ -142,21 +171,30 @@ def extract(match: dict, timeline: dict, book: ItemBook, *, for_review: bool = F
         if me is None or me.get("teamPosition") not in ROLES:
             continue
         slot = 0
-        for ts, item in rows:
+        rival = next(
+            (q["participantId"] for q in parts.values()
+             if q["teamId"] != me["teamId"] and q.get("teamPosition") == me["teamPosition"]),
+            pid,
+        )
+
+        def moment(ts: int) -> dict:
+            i = bisect_right(stamps, ts) - 1
+            frame = tl["frames"][i]["participantFrames"]
+            mine, theirs = frame[str(pid)], frame[str(rival)]
+            return {
+                "frame": i,
+                "context": _context(tl["frames"][i], pid, float(minutes[i])),
+                "lane_gold": (mine["totalGold"] - theirs["totalGold"]) / 1000,
+                "own_gold": mine["totalGold"] / 1000,
+                "level": mine["level"],
+            }
+
+        for (ts, item), started in zip(rows, first_parts(rows, book)):
             job = book.jobs.get(item)
             if job is None:
                 continue
-            i = bisect_right(stamps, ts) - 1
-            mine = tl["frames"][i]["participantFrames"][str(pid)]
-            rival = next(
-                (q["participantId"] for q in parts.values()
-                 if q["teamId"] != me["teamId"] and q.get("teamPosition") == me["teamPosition"]),
-                None,
-            )
-            theirs = tl["frames"][i]["participantFrames"][str(rival)] if rival else mine
             decisions.append({
                 "pid": pid,
-                "frame": i,
                 "t": ts / 1000,
                 "item": item,
                 "job": JOB_INDEX[job],
@@ -165,10 +203,8 @@ def extract(match: dict, timeline: dict, book: ItemBook, *, for_review: bool = F
                 "champion": me["championName"],
                 "player": me["puuid"],
                 "sign": 1 if pid <= 5 else -1,
-                "context": _context(tl["frames"][i], pid, float(minutes[i])),
-                "lane_gold": (mine["totalGold"] - theirs["totalGold"]) / 1000,
-                "own_gold": mine["totalGold"] / 1000,
-                "level": mine["level"],
+                "purchase": moment(ts),
+                "first_part": moment(started),
             })
             slot += 1
     return Game(

@@ -53,7 +53,7 @@ def demo_model() -> tuple:
     keys = [f"{c}|{r}" for c in PLAYERS.values() for r in ROLES]
     habits = Habits(counts, {k: champ for k in keys}, {k: _USUAL for k in keys})
     good = {"choice_r2_90": [1, 1], "policy_gain_90": [1, 1]}
-    meta = {"games": 0, "patches": {"14.15": 1}, "value": {"overall": {"ece": 0.0}}, "choice": good,
+    meta = {"at": "purchase", "games": 0, "patches": {"14.15": 1}, "value": {"overall": {"ece": 0.0}}, "choice": good,
             "placebo": {"verdicts": {"clear": 0}, "rated": 1}}
     vec = lambda d: np.array([float(d[k]) for k in CONTEXT])
     value = ValueModel(np.array([0.25, 0.3, 0.1, 0, 0.1, 0.3, 0.1, 0.5, 0.5] + [0.0] * 10))

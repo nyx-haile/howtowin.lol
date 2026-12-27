@@ -31,7 +31,9 @@
 			{#if review.illustrative}
 				<strong>Example numbers, not results</strong>
 			{/if}
-			<span>Win chance four minutes later, compared with what you bought</span>
+			<span>
+				Win chance {review.playForwardS / 60} minutes later, compared with what you bought
+			</span>
 		</div>
 	{/if}
 	<ul>
