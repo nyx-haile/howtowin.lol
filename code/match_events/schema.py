@@ -97,6 +97,8 @@ EVENT_TYPES: dict[str, tuple[str, ...]] = {
     "damage":          ("source_unit", "target_unit", "amount"),
     "champion_kill":   ("victim_pid",),                  # killer_pid, assist_pids, pos, bounty
     "champion_death":  ("pid",),                         # replay HeroDie: no killer known
+    # `team` follows Riot: the side that TOOK a monster, but the side that LOST
+    # a building or plate.
     "elite_monster_kill": ("monster",),                  # killer_pid, team, pos
     "building_kill":   ("building",),                    # team, lane, killer_pid, pos
     "turret_plate":    ("team", "lane"),
@@ -110,6 +112,7 @@ EVENT_TYPES: dict[str, tuple[str, ...]] = {
     "minion_spawn":    ("unit",),                        # lane/barrack, minion_type, wave
     "pause":           (),
     "game_end":        (),
+    "other":           ("source_type",),                 # raw: an event we have no type for yet
 }
 
 # A `unit` is a string id: "p3" for participant 3, "n1073741859" for a

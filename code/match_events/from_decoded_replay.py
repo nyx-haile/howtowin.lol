@@ -33,10 +33,11 @@ from .schema import new_document, unit_for_net_id, unit_for_pid, validate
 
 HF_REPO = "maknee/league-of-legends-decoded-replay-packets"
 
-# The dataset card's example wraps packets as {"CastSpellAns": {...}} and
-# uses some different field names than packets.py, whose parser expects
-# {"packet_type": "CastSpellAns", ...}. Accept both. UNVERIFIED which one
-# the files really use; `inspect` reports it.
+# The dataset's own reader (PyPI league-of-legends-decoded-replay-packets-gym
+# 0.1.2) expects {"CastSpellAns": {...}} with packets.py field names. packets.py
+# itself parses {"packet_type": "CastSpellAns", ...}, and the dataset card's
+# example uses other field names. Accept all three; `inspect` reports which one
+# a file uses.
 _FIELD_ALIASES = {
     "caster_net_id": ("caster_net_id", "champion_caster_id", "source_id"),
     "source_net_id": ("source_net_id", "source_id"),
@@ -112,6 +113,23 @@ def _pos(p) -> dict | None:
     if not p:
         return None
     return {"x": float(p["x"]), "y": float(p.get("z", p.get("y")))}
+
+
+def _replication_entries(body: dict) -> Iterator[tuple[int, list[dict]]]:
+    """(net id, entries) pairs from a Replication packet, empty ones included."""
+    data = body.get("net_id_to_replication_datas")
+    if data is None:  # the dataset card's example keys net ids next to "time"
+        data = {k: v for k, v in body.items() if str(k).isdigit()}
+    for nid, entries in data.items():
+        entries = [entries] if isinstance(entries, dict) else entries or []
+        yield int(nid), [e for e in entries if isinstance(e, dict)]
+
+
+def _replication_value(data):
+    """The dataset's reader expects {"Int": 3} or {"Float": 500.0}; its card shows a bare number."""
+    if isinstance(data, dict):
+        return next(iter(data.values()), None)
+    return data
 
 
 def fetch(filename: str, local_dir: str | None = None) -> str:
@@ -281,23 +299,18 @@ def convert(packets: list[dict], *, patch: str | None = None,
                 events.append({"t": t, "type": "item_use", "pid": net_to_pid[int(nid)],
                                "slot": b.get("slot"), "item_id": None})
         elif typ in ("Replication", "ReplicationData"):
-            data = b.get("net_id_to_replication_datas") or {k: v for k, v in b.items() if k != "time"}
-            for nid_s, entries in data.items():
-                if not is_hero(nid_s):
+            for nid, entries in _replication_entries(b):
+                if not is_hero(nid):
                     continue
-                pid = net_to_pid[int(nid_s)]
-                if isinstance(entries, dict):
-                    entries = [entries]
+                pid = net_to_pid[nid]
                 changed = {}
-                for ent in entries or []:
-                    name, val = ent.get("name"), ent.get("data")
-                    if isinstance(val, dict):
-                        val = val.get("value")
+                for ent in entries:
+                    name, val = ent.get("name"), _replication_value(ent.get("data"))
                     field = REPLICATION_FIELDS.get(name)
-                    if field:
-                        changed[field] = val
-                    else:
+                    if field is None:
                         unmapped_repl[name] += 1
+                    elif val is not None:
+                        changed[field] = val
                 if changed:
                     state[pid].update(changed)
                     repl_samples.append({"t": t, "pid": pid, **{k: v for k, v in changed.items()
@@ -315,18 +328,34 @@ def convert(packets: list[dict], *, patch: str | None = None,
     doc["source"]["unmapped_replication_names"] = dict(unmapped_repl.most_common(50))
 
     cov = doc["coverage"]
-    cov["positions"] = {"status": "sampled", "interval_s": 1.0 / position_hz,
-                        "notes": "interpolated from move orders; heroes in enemy fog may be stale"}
+    seen = {typ for typ, _ in norm}
+    whose = {} if include_non_hero_units else {"notes": "only events involving a champion were kept"}
+
+    def cover(channel: str, packet_types: tuple[str, ...], entry: dict) -> None:
+        # No packet of the type in the whole match means this file can't show
+        # the channel, not that nothing happened.
+        cov[channel] = entry if seen & set(packet_types) else {
+            "status": "absent", "notes": f"no {' or '.join(packet_types)} packets in this match"}
+
+    orders = ("WaypointGroup", "WaypointGroupWithSpeed")
+    cover("positions", orders, {"status": "sampled", "interval_s": 1.0 / position_hz,
+                                "notes": "interpolated from move orders; heroes in enemy fog may be stale"})
     have = {k for s in repl_samples for k in s}
     for ch, fields in (("health", "hp"), ("mana", "mana"), ("gold", "gold"),
                        ("xp_level", "level"), ("cs", "cs")):
         cov[ch] = ({"status": "partial", "notes": "from Replication packets on change; UNVERIFIED names"}
                    if fields in have else {"status": "absent", "notes": "no mapped Replication name seen"})
-    for ch in ("movement_orders", "ability_casts", "basic_attacks", "cooldowns", "damage", "fog"):
-        cov[ch] = {"status": "full"}
-    cov["item_actions"] = {"status": "partial", "notes": "RemoveItem does not say sold vs consumed"}
-    cov["kills"] = {"status": "partial", "notes": "HeroDie has no killer; derive from damage"}
-    cov["wards"] = {"status": "partial", "notes": "owner unknown; ward names UNVERIFIED"}
+    cover("movement_orders", orders, {"status": "full", **whose})
+    cover("ability_casts", ("CastSpellAns",), {"status": "full", **whose})
+    cover("basic_attacks", ("BasicAttackPos",), {"status": "full", **whose})
+    cover("cooldowns", ("DoSetCooldown",), {"status": "full"})
+    cover("damage", ("UnitApplyDamage",), {"status": "full", **whose})
+    cover("fog", ("EnterFog", "LeaveFog"), {"status": "full", **whose})
+    cover("item_actions", ("BuyItem", "RemoveItem", "SwapItem", "UseItem"),
+          {"status": "partial", "notes": "RemoveItem does not say sold vs consumed"})
+    cover("kills", ("HeroDie",), {"status": "partial", "notes": "HeroDie has no killer; derive from damage"})
+    cov["wards"] = ({"status": "partial", "notes": "owner unknown; ward names UNVERIFIED"} if ward_units
+                    else {"status": "absent", "notes": "no SpawnMinion name matched a known ward"})
     cov["objectives"] = {"status": "absent", "notes": "derivable from unit_death of neutral/turret units (TODO)"}
     if include_non_hero_units:
         cov["unit_deaths"] = {"status": "full"}
@@ -355,6 +384,7 @@ def _resample(events: list[dict], heroes: list[dict], repl: list[dict], hz: floa
     for h in heroes:
         u = unit_for_pid(h["pid"])
         mv = moves.get(u, [])
+        deaths = [e["t"] for e in events if e["type"] == "champion_death" and e["pid"] == h["pid"]]
         rp = repl_by_pid.get(h["pid"], [])
         mi = ri = 0
         cur: dict = {}
@@ -368,7 +398,10 @@ def _resample(events: list[dict], heroes: list[dict], repl: list[dict], hz: floa
                 ri += 1
             pos = None
             if mv and mv[mi]["t"] <= t:
-                pos = _walk(mv[mi]["path"], speed * (t - mv[mi]["t"]))
+                ordered = mv[mi]["t"]
+                # A champion that dies on the way stops there until its next order.
+                until = min([t] + [d for d in deaths if d >= ordered])
+                pos = _walk(mv[mi]["path"], speed * (until - ordered))
             out.append({"t": round(t, 3), "pid": h["pid"], "pos": pos,
                         "hp": cur.get("hp"), "hp_max": cur.get("hp_max"),
                         "mana": cur.get("mana"), "mana_max": cur.get("mana_max"),
@@ -409,11 +442,9 @@ def inspect(matches: Iterable[list[dict]]) -> dict:
             if typ == "SpawnMinion":
                 minion_names[b.get("name")] += 1
             if typ in ("Replication", "ReplicationData"):
-                data = b.get("net_id_to_replication_datas") or {k: v for k, v in b.items() if k != "time"}
-                for entries in data.values():
-                    for ent in (entries if isinstance(entries, list) else [entries]):
-                        if isinstance(ent, dict):
-                            repl_names[ent.get("name")] += 1
+                for _, entries in _replication_entries(b):
+                    for ent in entries:
+                        repl_names[ent.get("name")] += 1
     return {"matches": n, "shapes": dict(shapes), "packet_types": dict(types.most_common()),
             "fields": {k: sorted(v) for k, v in fields.items()},
             "replication_names": dict(repl_names.most_common(80)),
@@ -447,7 +478,9 @@ def main(argv=None):
             if errs:
                 bad += 1
                 print(f"match {k}: {errs[:3]}", file=sys.stderr)
-            with gzip.open(os.path.join(a.out_dir, f"{base}_{k:05d}.json.gz"), "wt") as out:
+            # Every patch has a batch_001, so the name needs the patch too.
+            name = "_".join(filter(None, (patch, base, f"{k:05d}")))
+            with gzip.open(os.path.join(a.out_dir, f"{name}.json.gz"), "wt") as out:
                 json.dump(doc, out)
             n += 1
         print(f"wrote {n} matches, {bad} with schema errors", file=sys.stderr)
