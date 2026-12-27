@@ -94,9 +94,9 @@ def matrix(s: dict, rows: np.ndarray) -> np.ndarray:
 
 def decision_rows(t: Minutes) -> np.ndarray:
     """Minute marks where the player is up, away from base, and the game goes on."""
+    alive = ~t["died"] & (t["health"] > 0 if "health" in t.c else True)
     return np.flatnonzero(
-        (t["minute"] >= FIRST) & (t["minute"] <= LAST) & (t.row < t.end)
-        & ~t["died"] & ~t["at_base"])
+        (t["minute"] >= FIRST) & (t["minute"] <= LAST) & (t.row < t.end) & alive & ~t["at_base"])
 
 
 def contexts(t: Minutes, s: dict, rows: np.ndarray) -> tuple[np.ndarray, list[str]]:

@@ -73,11 +73,13 @@ def rows(match: dict, timeline: dict) -> dict[str, np.ndarray] | None:
     gold, x, y = get("totalGold"), get("position", "x"), get("position", "y")
     health = get("championStats", "health")
     share = health / np.maximum(1, get("championStats", "healthMax"))
-    mana = get("championStats", "power") / np.maximum(1, get("championStats", "powerMax"))
+    pool = get("championStats", "powerMax")
+    # Champions without mana never have to go home for it.
+    mana = np.where(pool > 0, get("championStats", "power") / np.maximum(1, pool), 1.0)
     team_gold = gold[:, :5].sum(1) - gold[:, 5:].sum(1)
     gap = np.hypot(x[:, :, None] - x[:, None, :], y[:, :, None] - y[:, None, :])
     ally = np.arange(10)[:, None] // 5 == np.arange(10)[None] // 5
-    up = health > 0
+    up = health > 0          # the dead show no health, and stay where they fell
     kda = {name: np.zeros((len(frames), 10)) for name in ("kills", "deaths", "assists")}
     for e in events:
         if e["type"] != "CHAMPION_KILL":

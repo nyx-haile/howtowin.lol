@@ -46,3 +46,16 @@ def test_a_visit_after_a_death_is_not_a_recall():
     add_visits(t)
     #            shops at 0:xx (start), dies and shops in minutes 3 and 4, recalls in minute 6
     assert t["recall"].tolist() == [False, False, False, False, False, False, True, False]
+
+
+def test_only_living_players_have_a_decision(game):
+    from minute_decisions.families import decision_rows
+
+    r = decision_rows(game)
+    assert (game["health"][r] > 0).all()
+    assert not game["at_base"][r].any()
+
+
+def test_a_champion_without_mana_is_never_out_of_it(game):
+    riven = game["player_game"] % 10 == 0
+    assert (game["mana"][riven] == 1).all()
