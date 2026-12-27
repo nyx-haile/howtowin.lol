@@ -67,6 +67,53 @@ def compact_replay(match: dict, timeline: dict) -> dict:
     }
 
 
+def carried(info: dict, until_ms: int) -> dict[int, list[int]]:
+    """Items each player had bought and still held. Riot doesn't log free ones, like rune boots."""
+    bags: dict[int, list[int]] = {}
+    spent: dict[int, list[tuple[int, int]]] = {}  # parts used up, so an undo can hand them back
+    for e in (e for f in info["frames"] for e in f["events"]):
+        if not e["type"].startswith("ITEM_") or e["timestamp"] > until_ms:
+            continue
+        pid, now = e["participantId"], e["timestamp"]
+        bag = bags.setdefault(pid, [])
+        if e["type"] == "ITEM_PURCHASED":
+            bag.append(e["itemId"])
+        elif e["type"] == "ITEM_UNDO":
+            if e["beforeId"] in bag:
+                bag.remove(e["beforeId"])
+                last = spent.get(pid, [])
+                bag += [i for t, i in last if last[-1][0] - t < 100 and now - t < 60_000]
+                spent[pid] = []
+            if e["afterId"]:
+                bag.append(e["afterId"])
+        elif e["itemId"] in bag:  # sold, used, or built into something
+            bag.remove(e["itemId"])
+            if e["type"] == "ITEM_DESTROYED":
+                spent.setdefault(pid, []).append((now, e["itemId"]))
+    return bags
+
+
+def scoreboard(timeline: dict, frame: int, book: ItemBook) -> list[dict]:
+    """What a player can check on the in-game scoreboard and by clicking on champions."""
+    f = timeline["info"]["frames"][frame]
+    bags = carried(timeline["info"], f["timestamp"])
+    rows = []
+    for key, p in sorted(f["participantFrames"].items(), key=lambda kv: int(kv[0])):
+        stats, damage = p["championStats"], p["damageStats"]
+        rows.append({
+            "id": int(key),
+            "armor": stats["armor"],
+            "mr": stats["magicResist"],
+            "vamp": sum(stats[k] for k in ("lifesteal", "omnivamp", "physicalVamp", "spellVamp")),
+            "physical": damage["physicalDamageDoneToChampions"],
+            "magic": damage["magicDamageDoneToChampions"],
+            "pocket": p["currentGold"],
+            "items": [{"id": i, "name": book.name(i)} for i in bags.get(int(key), [])
+                      if not {"Trinket", "Consumable"} & set(book.items.get(i, {}).get("tags", []))],
+        })
+    return rows
+
+
 def review(match: dict, timeline: dict, pid: int, book: ItemBook, trained: tuple) -> dict | None:
     """None when the game can't be read or the player finished no item."""
     value, jobs, habits, meta = trained
@@ -108,6 +155,7 @@ def review(match: dict, timeline: dict, pid: int, book: ItemBook, trained: tuple
                           if i in book.items],
             } for o in sorted(r["options"], key=lambda o: -o["share"])],
             "situation": {k: round(v, 3) for k, v in zip(CONTEXT, context)},
+            "scoreboard": scoreboard(timeline, d["frame"], book),
         })
     return {
         "schema": "howl.item_review/1",
