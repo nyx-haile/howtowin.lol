@@ -34,6 +34,7 @@ Implication: a mistake in a game that is already 95% decided moves `V` very litt
 
 - **Horizon `H`:** default 3 minutes, set per family (below). Short horizons are less noisy and attribute credit better, but undervalue choices that pay off late (a scaling item). Long horizons, up to the final result, have huge noise and blame you for your teammates. We bootstrap from `V` at `t+H` instead of the final result, so `Q` inherits any bias in `V`. That is the price of a tractable variance.
 - **Confounding:** good players pick good actions and are also in good states. A naive regression credits the action for the state. Mitigations, in order of cost: (1) condition on the rich state and cohort (rank tier); (2) estimate the propensity `π_d(a | s, cohort)` with a behaviour model and use a doubly robust estimator for the gap; (3) for families with a natural experiment (e.g. item stock, patch changes to an item), use it as a check. We will not claim causal effects without (2).
+- **Best of noisy estimates:** `a_best` is the highest of several uncertain values, so scoring it with the same estimates overstates every gap. A model with no signal would still tell every player they lose value. Pick `a_best` with one half of the training games and score it with the other half.
 - **Uncertainty:** a 5-member ensemble (bootstrap over games, not anchors, since anchors in one game are correlated). The gap interval is the ensemble's 10th–90th percentile. A gap whose interval includes 0 is "no lesson", not "good play".
 
 ### 2.3 Cohort
@@ -96,14 +97,14 @@ Timeline facts this depends on (checked against `example/ex_timeline`): 15 event
 
 - **Decision point:** every minute anchor where `p` is alive and not at base.
 - **Action space:** `{recall within the next 60 s, stay}`. Binary, framed as a hazard.
-- **Label (inferred, not observed):** a recall is inferred when `p` makes a purchase that is not within 30 s after `p`'s own respawn, or when `p`'s next frame position is in the fountain without a death. Recalls with no purchase and no frame landing at base are **invisible**, which biases the label towards "stay". Measure this miss rate on a sample with replay data before trusting the family.
+- **Label (inferred, not observed):** a recall is inferred when `p` makes a purchase outside the window from their own death to 30 s after they respawn (players shop while dead), and after the opening purchases, or when `p`'s next frame position is in the fountain without a death. Recalls with no purchase and no frame landing at base are **invisible**, which biases the label towards "stay". Measure this miss rate on a sample with replay data before trusting the family.
 - **Inputs:** current gold, health and power, items affordable, position, positions of all players, minute, objective respawn timers (derived from `ELITE_MONSTER_KILL`), tower state.
 - **Horizon:** `H` = 3 min.
 - **Data gap:** wave state is what coaches judge recall by, and the timeline only has cumulative CS. Without replay data the model can learn "recall when gold and HP say so" but not "recall on a crashed wave". State this limitation in any lesson this family produces.
 
 ### 4.3 Per-minute map zone (third; timeline is coarse)
 
-- **Zones:** about 18 zones: each lane split into own side, river, enemy side (9); four jungle quadrants; two river halves; dragon pit; baron pit; own base; enemy base area.
+- **Zones:** 19 zones: each lane split into own side, river, enemy side (9); four jungle quadrants; two river halves; dragon pit; baron pit; own base; enemy base area.
 - **Decision point:** every minute anchor.
 - **Action space:** the zone `p` occupies at the next anchor (`t+1`).
 - **Inputs:** all players' positions, health, power, levels, gold, items, objective timers, structures.
@@ -131,7 +132,7 @@ Replay-grade data is limited by Riot's 10 replays/hour/account cap (since 2026-1
 1. **`V` is calibrated:** ECE ≤ 0.02 overall and in every 5-minute bucket.
 2. **`Q` beats `V` alone:** `Q` predicts `logit V(s_{t+H})` with lower error than a state-only baseline. If the action adds nothing, the family has nothing to teach.
 3. **Following `a_best` is associated with better outcomes:** doubly robust off-policy estimate of the value of "always play `a_best`" exceeds the logged policy's value, with a 90% interval above zero.
-4. **Rank sanity:** mean gap decreases monotonically across rank cohorts. If Master+ players lose as much value per decision as Silver players, the model is measuring noise.
+4. **Rank sanity:** mean gap decreases monotonically across rank cohorts, with every cohort rated by one shared `Q` for this check only. The cohort-conditioned `Q` of section 2.3 can't show it, because each cohort is then compared with its own best. If Master+ players lose as much value per decision as Silver players on the shared yardstick, the model is measuring noise.
 5. **Stability:** the same moment's gap, across ensemble members trained on different bootstrap samples, has a rank correlation ≥ 0.7.
 6. **Puzzle yield and human check:** the share of decisions passing the puzzle filter (2.5) is reported, and Nyx reviews 50 sampled puzzles per family. At least 35 must read as "yes, that's clearly the better move".
 
