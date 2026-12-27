@@ -415,13 +415,14 @@
 		color: #4ea1ff;
 	}
 	.options {
-		display: flex;
-		flex-direction: column;
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
 		gap: 6px;
 	}
 	.option {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) auto;
+		align-content: center;
 		align-items: center;
 		column-gap: 12px;
 		text-align: left;
@@ -439,11 +440,11 @@
 		background: color-mix(in srgb, var(--accent) 22%, var(--bg-surface));
 	}
 	.option .items {
-		grid-row: span 2;
 		display: flex;
 		gap: 4px;
 	}
 	.names {
+		grid-column: 1 / -1;
 		color: var(--text-muted);
 		font-size: 0.82rem;
 		line-height: 1.35;
