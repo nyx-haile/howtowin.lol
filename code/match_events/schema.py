@@ -17,11 +17,14 @@ Document shape::
       "source":   {"kind", "dataset", "patch", "match_id", "game_id", "notes"},
       "coverage": {<channel>: {"status", "interval_s"?, "notes"?}},
       "participants": [{"pid", "team", "team_source", "champion", "puuid",
-                        "riot_id", "net_id"}],
+                        "riot_id", "net_id", "role"?, "rank"?}],
       "samples":  [{"t", "pid", <state fields, null when unknown>}],
       "events":   [{"t", "type", ...type fields}],
-      "result":   {"winning_team", "duration_s"}
+      "result":   {"winning_team", "duration_s", "source"?}
     }
+
+`result.source` says how we know the winner (see outcome.py). A document has a
+winner exactly when coverage says match_result is not `absent`.
 
 Times are seconds since game start (float). Positions are map coordinates
 {"x", "y"} in Riot timeline units; replay packets call the second axis `z`
@@ -97,6 +100,8 @@ EVENT_TYPES: dict[str, tuple[str, ...]] = {
     "damage":          ("source_unit", "target_unit", "amount"),
     "champion_kill":   ("victim_pid",),                  # killer_pid, assist_pids, pos, bounty
     "champion_death":  ("pid",),                         # replay HeroDie: no killer known
+    # `team` follows Riot: the side that TOOK a monster, but the side that LOST
+    # a building or plate.
     "elite_monster_kill": ("monster",),                  # killer_pid, team, pos
     "building_kill":   ("building",),                    # team, lane, killer_pid, pos
     "turret_plate":    ("team", "lane"),
@@ -110,6 +115,7 @@ EVENT_TYPES: dict[str, tuple[str, ...]] = {
     "minion_spawn":    ("unit",),                        # lane/barrack, minion_type, wave
     "pause":           (),
     "game_end":        (),
+    "other":           ("source_type",),                 # raw: an event we have no type for yet
 }
 
 # A `unit` is a string id: "p3" for participant 3, "n1073741859" for a
@@ -138,7 +144,7 @@ def new_document(kind: str, **source) -> dict:
         "participants": [],
         "samples": [],
         "events": [],
-        "result": {"winning_team": None, "duration_s": None},
+        "result": {"winning_team": None, "duration_s": None, "source": None},
     }
 
 
@@ -161,6 +167,12 @@ def validate(doc: dict) -> list[str]:
     for ch in cov:
         if ch not in CHANNELS:
             errs.append(f"coverage has unknown channel {ch!r}")
+
+    winner = (doc.get("result") or {}).get("winning_team")
+    if winner not in (100, 200, None):
+        errs.append(f"result.winning_team {winner!r} must be 100, 200 or null")
+    if (winner is None) != ((cov.get("match_result") or {}).get("status") == "absent"):
+        errs.append("coverage.match_result must be absent exactly when there is no winner")
 
     pids = set()
     for p in doc.get("participants", []):

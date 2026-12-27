@@ -52,7 +52,7 @@ def convert(timeline: dict, match: dict | None = None) -> dict:
     cov = doc["coverage"]
     for ch in ("positions", "health", "mana", "gold", "xp_level", "cs", "champion_stats"):
         cov[ch] = {"status": "sampled", "interval_s": interval_s}
-    for ch in ("item_actions", "skill_points", "kills", "objectives", "match_result"):
+    for ch in ("item_actions", "skill_points", "kills", "objectives"):
         cov[ch] = {"status": "full"}
     cov["wards"] = {"status": "partial",
                     "notes": "placement/kill times and owner only; no positions or ward lifetime"}
@@ -112,6 +112,8 @@ def convert(timeline: dict, match: dict | None = None) -> dict:
     winner = end.get("winning_team") if end else None
     if winner is None and match:
         winner = next((t["teamId"] for t in match["info"].get("teams", []) if t.get("win")), None)
+    cov["match_result"] = ({"status": "full"} if winner is not None else
+                           {"status": "absent", "notes": "no GAME_END event and no match JSON"})
     doc["result"] = {
         "winning_team": winner,
         "duration_s": end["t"] if end else (info["frames"][-1]["timestamp"] / 1000.0),
@@ -175,16 +177,11 @@ def _convert_event(e: dict) -> dict | None:
     if typ == "GAME_END":
         return {"t": t, "type": "game_end", "winning_team": e.get("winningTeam"),
                 "real_timestamp_ms": e.get("realTimestamp")}
-    # CHAMPION_SPECIAL_KILL (first blood, multikill) and unknown types are
-    # derivable or not yet modelled; keep them so nothing is silently lost.
-    return _passthrough(t, e)
-
-
-def _passthrough(t: float, e: dict) -> dict | None:
-    if e["type"] == "CHAMPION_SPECIAL_KILL":
-        return None  # recomputable from champion_kill sequence
-    print(f"from_timeline: unmapped event type {e['type']!r}", file=sys.stderr)
-    return None
+    if typ == "CHAMPION_SPECIAL_KILL":
+        return None  # first blood, multikill: recomputable from champion_kill sequence
+    # Objective bounties, dragon soul, transforms and whatever Riot adds next:
+    # not modelled yet, kept as written so nothing is silently lost.
+    return {"t": t, "type": "other", "source_type": typ, "raw": e}
 
 
 def main(argv=None):
