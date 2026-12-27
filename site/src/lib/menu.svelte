@@ -59,6 +59,7 @@
 	@media (max-width: 640px) {
 		.menu {
 			flex-direction: row;
+			flex-wrap: wrap;
 			align-items: center;
 			gap: 12px;
 		}
