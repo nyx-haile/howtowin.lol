@@ -41,3 +41,13 @@ export function initials(key: string): string {
 	const parts = name.split(' ').filter(Boolean);
 	return (parts.length > 1 ? parts[0][0] + parts[1][0] : name.slice(0, 2)).toUpperCase();
 }
+
+/** The game's own minimap, and the corners it covers in game units. */
+export const MAP_ART = { left: -120, top: 14980, width: 14990, height: 15100 };
+export function mapUrl(patch: string): string {
+	return `https://ddragon.leagueoflegends.com/cdn/${ddragonVersion(patch)}/img/map/map11.png`;
+}
+
+export function artUrl(key: string): string {
+	return `https://ddragon.leagueoflegends.com/cdn/img/champion/centered/${key}_0.jpg`;
+}

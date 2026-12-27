@@ -4,7 +4,7 @@
 	import type { GameState } from '../replay';
 	import type { MapTarget } from '../lesson';
 	import { RIFT_SIZE, PITS } from '../rift';
-	import { championName, initials, portraitUrl } from '../champions';
+	import { MAP_ART, championName, initials, mapUrl, portraitUrl } from '../champions';
 	import { clock } from '../replay';
 	import type { Visibility } from '../vision';
 
@@ -33,10 +33,16 @@
 	/** A player's guess marker. */
 	export let guess: { x: number; y: number } | null = null;
 	export let onPick: (id: string) => void = () => {};
+	/** Use the game's own minimap as the ground once it loads. */
+	export let art = false;
+	/** The champion the viewer is playing, ringed in gold. */
+	export let you: number | null = null;
 
 	const S = RIFT_SIZE;
 	const fy = (y: number) => S - y;
 	const R = 520;
+	// Room at the edges so champions in a fountain aren't cut off.
+	$: pad = art ? 500 : 0;
 	const uid = Math.random().toString(36).slice(2, 8);
 
 	const teamColor = (side: Side) => (side === 'blue' ? 'var(--team-blue)' : 'var(--team-red)');
@@ -50,7 +56,13 @@
 	// Portraits load from Data Dragon. Only draw one once it has loaded, so a
 	// blocked or missing image leaves the initials instead of a broken icon.
 	let loaded: Record<string, boolean> = {};
+	let artLoaded = false;
 	onMount(() => {
+		if (art) {
+			const img = new Image();
+			img.onload = () => (artLoaded = true);
+			img.src = mapUrl(replay.patch);
+		}
 		for (const p of replay.participants) {
 			const img = new Image();
 			img.onload = () => (loaded = { ...loaded, [p.champion]: true });
@@ -81,8 +93,9 @@
 	bind:this={svgEl}
 	on:click={mapClick}
 	class:guessing={!!onMapClick}
-	viewBox="0 0 {S} {S}"
+	viewBox="{-pad} {-pad} {S + 2 * pad} {S + 2 * pad}"
 	class="rift"
+	class:art
 	role="img"
 	aria-label="Minimap at {clock(state.t)}"
 >
@@ -117,25 +130,42 @@
 	</defs>
 
 	<!-- terrain -->
-	<rect width={S} height={S} rx="300" class="ground" />
-	<circle cx="0" cy={S} r="4300" class="base base-blue" />
-	<circle cx={S} cy="0" r="4300" class="base base-red" />
-	<path class="river" d="M 1700 {fy(13300)} Q 4700 {fy(9900)} 7500 {fy(7500)} T 13300 {fy(1700)}" />
-	<g class="lanes">
-		<path
-			d="M 1000 {fy(4300)} L 1000 {fy(12700)} Q 1000 {fy(14000)} 2300 {fy(14000)} L 10700 {fy(
-				14000
-			)}"
+	{#if !artLoaded}
+		<rect width={S} height={S} rx="300" class="ground" />
+	{/if}
+	{#if artLoaded}
+		<image
+			href={mapUrl(replay.patch)}
+			x={MAP_ART.left}
+			y={fy(MAP_ART.top)}
+			width={MAP_ART.width}
+			height={MAP_ART.height}
+			preserveAspectRatio="none"
 		/>
-		<path d="M 3300 {fy(3300)} L 11700 {fy(11700)}" />
+		<rect x={-pad} y={-pad} width={S + 2 * pad} height={S + 2 * pad} class="shade" />
+	{:else}
+		<circle cx="0" cy={S} r="4300" class="base base-blue" />
+		<circle cx={S} cy="0" r="4300" class="base base-red" />
 		<path
-			d="M 4300 {fy(1000)} L 12700 {fy(1000)} Q 14000 {fy(1000)} 14000 {fy(2300)} L 14000 {fy(
-				10700
-			)}"
+			class="river"
+			d="M 1700 {fy(13300)} Q 4700 {fy(9900)} 7500 {fy(7500)} T 13300 {fy(1700)}"
 		/>
-	</g>
-	<circle cx={PITS.baron.x} cy={fy(PITS.baron.y)} r="650" class="pit" />
-	<circle cx={PITS.dragon.x} cy={fy(PITS.dragon.y)} r="650" class="pit" />
+		<g class="lanes">
+			<path
+				d="M 1000 {fy(4300)} L 1000 {fy(12700)} Q 1000 {fy(14000)} 2300 {fy(14000)} L 10700 {fy(
+					14000
+				)}"
+			/>
+			<path d="M 3300 {fy(3300)} L 11700 {fy(11700)}" />
+			<path
+				d="M 4300 {fy(1000)} L 12700 {fy(1000)} Q 14000 {fy(1000)} 14000 {fy(2300)} L 14000 {fy(
+					10700
+				)}"
+			/>
+		</g>
+		<circle cx={PITS.baron.x} cy={fy(PITS.baron.y)} r="650" class="pit" />
+		<circle cx={PITS.dragon.x} cy={fy(PITS.dragon.y)} r="650" class="pit" />
+	{/if}
 
 	<!-- towers -->
 	{#each state.towers as tw (tw.id)}
@@ -238,6 +268,9 @@
 					? ` · dead, back in ≈${Math.ceil(c.deadFor)}s`
 					: ''}{c.exact ? '' : ' · position approximate'}
 			</title>
+			{#if c.participant.id === you}
+				<circle cx={c.x} {cy} r={R + 190} class="you" />
+			{/if}
 			<circle cx={c.x} {cy} r={R} class="ring" />
 			<text x={c.x} y={cy + 150} class="initials">{initials(c.participant.champion)}</text>
 			{#if loaded[c.participant.champion]}
@@ -281,7 +314,9 @@
 		<g class="guess">
 			<circle cx={guess.x} cy={fy(guess.y)} r="700" />
 			<path
-				d="M {guess.x - 350} {fy(guess.y)} L {guess.x + 350} {fy(guess.y)} M {guess.x} {fy(guess.y) - 350} L {guess.x} {fy(guess.y) + 350}"
+				d="M {guess.x - 350} {fy(guess.y)} L {guess.x + 350} {fy(guess.y)} M {guess.x} {fy(
+					guess.y
+				) - 350} L {guess.x} {fy(guess.y) + 350}"
 			/>
 		</g>
 	{/if}
@@ -310,6 +345,17 @@
 	}
 	.ground {
 		fill: #13211b;
+	}
+	.shade {
+		fill: rgba(8, 10, 14, 0.5);
+	}
+	.rift.art {
+		background: #050609;
+	}
+	.you {
+		fill: none;
+		stroke: var(--gold);
+		stroke-width: 130;
 	}
 	.base-blue {
 		fill: color-mix(in srgb, #4ea1ff 14%, transparent);

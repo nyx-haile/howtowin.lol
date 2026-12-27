@@ -59,15 +59,6 @@
 			your email above and you'll get a DM as soon as the first public lesson is ready.
 		</p>
 	</section>
-
-	<footer class="legal">
-		<p>
-			howtowin.lol isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot
-			Games or anyone officially involved in producing or managing League of Legends. League of
-			Legends and Riot Games are trademarks or registered trademarks of Riot Games, Inc. League of
-			Legends © Riot Games, Inc.
-		</p>
-	</footer>
 </div>
 
 <style>
@@ -144,14 +135,5 @@
 	.status p {
 		color: var(--text-muted);
 		line-height: 1.65;
-	}
-	.legal {
-		border-top: 1px solid var(--border);
-		padding-top: 20px;
-	}
-	.legal p {
-		color: var(--text-muted);
-		font-size: 0.8rem;
-		line-height: 1.6;
 	}
 </style>
