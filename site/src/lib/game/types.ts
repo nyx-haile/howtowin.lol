@@ -1,6 +1,6 @@
 /**
  * Compact game replay built from Riot match-v5 + timeline-v5 data.
- * See samples/*.json; produced by site/scripts/compact-riot-game.py.
+ * See samples/*.json. Player names and ids are left out.
  * Coordinates are Summoner's Rift game units (0..~15000, origin = blue base).
  */
 export type Side = 'blue' | 'red';

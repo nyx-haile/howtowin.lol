@@ -162,7 +162,6 @@
 			class:actual={actualTargetId === tg.id}
 			on:click={() => pick(tg.id)}
 		>
-			(e.key === 'Enter' || e.key === ' ') && pick(tg.id)} >
 			<circle cx={tg.x} cy={fy(tg.y)} r="1000" />
 			<text x={tg.x} y={fy(tg.y) + 1450} class="target-label">{tg.label}</text>
 			{#if targetNotes[tg.id]}
@@ -281,7 +280,9 @@
 		<g class="guess">
 			<circle cx={guess.x} cy={fy(guess.y)} r="700" />
 			<path
-				d="M {guess.x - 350} {fy(guess.y)} L {guess.x + 350} {fy(guess.y)} M {guess.x} {fy(guess.y) - 350} L {guess.x} {fy(guess.y) + 350}"
+				d="M {guess.x - 350} {fy(guess.y)} L {guess.x + 350} {fy(guess.y)} M {guess.x} {fy(
+					guess.y
+				) - 350} L {guess.x} {fy(guess.y) + 350}"
 			/>
 		</g>
 	{/if}

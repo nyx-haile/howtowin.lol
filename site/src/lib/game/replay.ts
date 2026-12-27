@@ -50,37 +50,69 @@ export function participantById(replay: GameReplay, id: number): Participant | u
 const FOUNTAIN = { blue: { x: 394, y: 461 }, red: { x: 14340, y: 14390 } };
 const EXACT_WINDOW_S = 2;
 
+type Kill = Extract<GameEvent, { type: 'kill' }>;
+
 interface Anchor {
 	t: number;
 	x: number;
 	y: number;
+	/** Riot recorded this champion here, as opposed to us placing them. */
+	exact: boolean;
+}
+
+/** When a kill's victim is back, from their level when they fell. */
+function respawnAt(replay: GameReplay, kill: Kill): number {
+	const level = frameAt(replay, kill.t).p.find((q) => q.id === kill.victim)!.level;
+	return kill.t + respawnSeconds(level, kill.t);
+}
+
+/** Generous limits on how far from a kill someone can be and still have been part of it on foot. */
+const KILL_RANGE = 1500;
+const TOP_SPEED = 600;
+
+function couldBeAt(known: Anchor[], a: Anchor): boolean {
+	const before = known.filter((k) => k.t <= a.t).at(-1);
+	const after = known.find((k) => k.t >= a.t);
+	return [before, after].every(
+		(k) => !k || Math.hypot(k.x - a.x, k.y - a.y) <= KILL_RANGE + TOP_SPEED * Math.abs(k.t - a.t)
+	);
 }
 
 /**
- * Known positions for one champion over the whole game: every minute frame,
- * every event that carries their position (kills they were part of), and
- * the fountain when they respawn. Everything between anchors is
- * interpolated and must be shown as approximate.
+ * Positions for one champion over the whole game: every minute frame, where
+ * they died, the fountain when they respawn, and kills they were part of.
+ * Everything between anchors is interpolated and must be shown as approximate.
+ *
+ * A kill only records where the victim fell. The killer and helpers were
+ * usually close by, but some abilities reach across the map (Gangplank's,
+ * Karthus's), so they are placed there only if they could have walked it.
  */
 function anchorsFor(replay: GameReplay, id: number): Anchor[] {
 	const team = participantById(replay, id)!.team;
-	const out: Anchor[] = replay.frames.map((f) => {
+	const byTime = (a: Anchor, b: Anchor) => a.t - b.t;
+	const kills = replay.events.filter((e): e is Kill => e.type === 'kill');
+	const deaths = kills
+		.filter((e) => e.victim === id)
+		.map((e) => ({ x: e.x, y: e.y, from: e.t, back: respawnAt(replay, e) }));
+
+	const known: Anchor[] = replay.frames.map((f) => {
 		const p = f.p.find((q) => q.id === id)!;
-		return { t: f.t, x: p.x, y: p.y };
+		return { t: f.t, x: p.x, y: p.y, exact: true };
 	});
-	for (const e of replay.events) {
-		if (e.type !== 'kill') continue;
-		if (e.killer === id || e.victim === id || e.assists.includes(id))
-			out.push({ t: e.t, x: e.x, y: e.y });
-		if (e.victim === id) {
-			const lvl = frameAt(replay, e.t).p.find((q) => q.id === id)!.level;
-			const back = e.t + respawnSeconds(lvl, e.t);
-			// Body stays where it fell until respawn, then appears at fountain.
-			out.push({ t: back - 0.01, x: e.x, y: e.y });
-			out.push({ t: back, ...FOUNTAIN[team] });
-		}
+	for (const { x, y, from, back } of deaths) {
+		// Body stays where it fell until respawn, then appears at fountain.
+		known.push({ t: from, x, y, exact: true });
+		known.push({ t: back - 0.01, x, y, exact: true });
+		known.push({ t: back, ...FOUNTAIN[team], exact: false });
 	}
-	return out.sort((a, b) => a.t - b.t);
+	known.sort(byTime);
+
+	const helped = kills
+		.filter((e) => e.killer === id || e.assists.includes(id))
+		.filter((e) => !deaths.some((d) => e.t >= d.from && e.t < d.back))
+		.map((e) => ({ t: e.t, x: e.x, y: e.y, exact: false }))
+		.filter((a) => couldBeAt(known, a));
+	return [...known, ...helped].sort(byTime);
 }
 
 const anchorCache = new WeakMap<GameReplay, Map<number, Anchor[]>>();
@@ -103,7 +135,7 @@ function positionAt(replay: GameReplay, id: number, t: number) {
 			break;
 		}
 	}
-	const exact = Math.min(Math.abs(t - prev.t), Math.abs(next.t - t)) <= EXACT_WINDOW_S;
+	const exact = [prev, next].some((a) => a.exact && Math.abs(a.t - t) <= EXACT_WINDOW_S);
 	if (next.t === prev.t) return { x: prev.x, y: prev.y, exact };
 	const k = (t - prev.t) / (next.t - prev.t);
 	return { x: prev.x + (next.x - prev.x) * k, y: prev.y + (next.y - prev.y) * k, exact };
@@ -118,37 +150,27 @@ function positionAt(replay: GameReplay, id: number, t: number) {
 export function stateAt(replay: GameReplay, t: number): GameState {
 	const frame = frameAt(replay, t);
 	const onMark = Math.abs(t - frame.t) <= EXACT_WINDOW_S;
-	const kills = replay.events.filter(
-		(e): e is Extract<GameEvent, { type: 'kill' }> => e.type === 'kill' && e.t <= t
-	);
+	const deaths = replay.events
+		.filter((e): e is Kill => e.type === 'kill' && e.t <= t)
+		.map((e) => ({ victim: e.victim, back: respawnAt(replay, e) }));
 
 	const champions = replay.participants.map((participant) => {
 		const fp = frame.p.find((p) => p.id === participant.id)!;
 		const pos = positionAt(replay, participant.id, t);
-		let deadFor = 0;
-		for (const k of kills) {
-			if (k.victim !== participant.id) continue;
-			const back = k.t + respawnSeconds(fp.level, k.t);
-			if (t >= k.t && t < back) {
-				deadFor = back - t;
-			}
-		}
-		const lastDeathBack = kills
-			.filter((k) => k.victim === participant.id)
-			.map((k) => k.t + respawnSeconds(fp.level, k.t))
-			.filter((b) => b <= t && b > frame.t)
-			.at(-1);
+		const lastBack = deaths.filter((d) => d.victim === participant.id).at(-1)?.back ?? 0;
+		const deadFor = Math.max(0, lastBack - t);
+		const respawned = lastBack <= t && lastBack > frame.t;
 		let hp = fp.hp;
 		let mp = fp.mp;
 		let vitalsExact = onMark;
 		if (deadFor > 0) {
 			hp = 0;
 			vitalsExact = true;
-		} else if (lastDeathBack !== undefined) {
+		} else if (respawned) {
 			// Respawned since the last minute mark: full HP and mana.
 			hp = fp.hpMax;
 			mp = fp.mpMax;
-			vitalsExact = t - lastDeathBack <= EXACT_WINDOW_S;
+			vitalsExact = t - lastBack <= EXACT_WINDOW_S;
 		}
 		return {
 			participant,
@@ -202,7 +224,10 @@ function nearestTower(x: number, y: number): TowerSpot | undefined {
 	return bestD < 800 ? best : undefined;
 }
 
-/** Patch-14 spawn rules: dragon 5:00 then +5:00, grubs 5:00–13:45, Herald 14:00, Baron 20:00. */
+/**
+ * Patch-14 spawn rules: dragon 5:00 then +5:00, Elder +6:00 once a team has its
+ * fourth dragon, grubs 5:00–13:45, Herald 14:00, Baron 20:00 then +6:00.
+ */
 function objectiveClocks(replay: GameReplay, t: number): ObjectiveTimer[] {
 	const taken = (monster: string) =>
 		replay.events.filter(
@@ -212,11 +237,15 @@ function objectiveClocks(replay: GameReplay, t: number): ObjectiveTimer[] {
 
 	const drakes = taken('DRAGON');
 	const lastDrake = drakes.at(-1);
-	const nextDrake = lastDrake ? lastDrake.t + 300 : 300;
+	const elder = (['blue', 'red'] as const).some(
+		(side) => drakes.filter((d) => d.team === side && d.sub !== 'ELDER_DRAGON').length >= 4
+	);
+	const nextDrake = lastDrake ? lastDrake.t + (elder ? 360 : 300) : 300;
+	const drakeLabel = elder ? 'Elder Dragon' : 'Dragon';
 	const dragon: ObjectiveTimer =
 		t >= nextDrake
-			? { key: 'dragon', label: 'Dragon', status: 'up' }
-			: { key: 'dragon', label: 'Dragon', status: 'spawning', inS: nextDrake - t };
+			? { key: 'dragon', label: drakeLabel, status: 'up' }
+			: { key: 'dragon', label: drakeLabel, status: 'spawning', inS: nextDrake - t };
 
 	const heraldKill = taken('RIFTHERALD').at(-1);
 	const herald: ObjectiveTimer = heraldKill
@@ -227,9 +256,11 @@ function objectiveClocks(replay: GameReplay, t: number): ObjectiveTimer[] {
 				? { key: 'herald', label: 'Rift Herald', status: 'up' }
 				: { key: 'herald', label: 'Rift Herald', status: 'gone' };
 
+	const lastBaron = taken('BARON_NASHOR').at(-1);
+	const nextBaron = lastBaron ? lastBaron.t + 360 : 1200;
 	const baron: ObjectiveTimer =
-		t < 1200
-			? { key: 'baron', label: 'Baron', status: 'spawning', inS: 1200 - t }
+		t < nextBaron
+			? { key: 'baron', label: 'Baron', status: 'spawning', inS: nextBaron - t }
 			: { key: 'baron', label: 'Baron', status: 'up' };
 
 	return [dragon, herald, baron];

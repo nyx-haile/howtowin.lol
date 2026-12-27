@@ -254,9 +254,9 @@
 				</div>
 			{/if}
 			<p class="legend">
-				<span class="solid">Solid</span> = recorded by Riot at this moment (every minute mark, every
-				kill). <span class="faded">Faded</span> = in between: movement is a straight-line guess and
-				HP shows the last recorded value.
+				<span class="solid">Solid</span> = recorded by Riot at this moment (every minute mark, and
+				where a champion dies). <span class="faded">Faded</span> = in between: movement is a
+				straight-line guess and HP shows the last recorded value.
 				{#if drill}
 					Enemies only appear where your champions or towers could likely see them; dashed ghosts
 					mark where they were last seen. This is an estimate, since wards aren't recorded.
