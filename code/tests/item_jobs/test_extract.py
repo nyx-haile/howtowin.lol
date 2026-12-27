@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from item_jobs.extract import STATE_FEATURES, extract
+from item_jobs.extract import STATE_FEATURES, extract, first_parts
 from item_jobs.jobs import JOB_INDEX, ItemBook, item_job
 
 EX = Path(__file__).resolve().parents[3] / "example"
@@ -66,7 +66,17 @@ def test_undone_purchase_counts_once(game):
 
 def test_state_is_the_minute_mark_before_the_purchase(game):
     for d in game.decisions:
-        assert 0 <= d["t"] - game.minutes[d["frame"]] * 60 < 61
+        assert 0 <= d["t"] - game.minutes[d["purchase"]["frame"]] * 60 < 61
+        assert d["first_part"]["frame"] <= d["purchase"]["frame"]
+
+
+def test_first_part_is_traced_through_nested_parts():
+    part = lambda *made_from: item("x", 300, [], **{"from": [str(i) for i in made_from]})
+    book = ItemBook({"1": part(), "2": part(1), "3": part(2, 1), "4": part(1)}, "x")
+    # 1 at t=10 goes into 2, then into 3 with the second 1. 4 uses the third 1.
+    rows = [(10, 1), (20, 2), (30, 1), (40, 3), (50, 1), (60, 4)]
+    assert first_parts(rows, book) == [10, 10, 30, 10, 50, 50]
+    assert first_parts([(40, 3)], book) == [40]  # bought whole
 
 
 def test_slots_count_up_and_sides_are_signed(game):

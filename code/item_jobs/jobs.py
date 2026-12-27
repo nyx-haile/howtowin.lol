@@ -96,5 +96,8 @@ class ItemBook:
         doc = json.loads(Path(path).read_text())
         return cls(doc["data"], doc.get("version", ""))
 
+    def parts(self, item_id: int) -> list[int]:
+        return [int(i) for i in self.items.get(item_id, {}).get("from") or []]
+
     def name(self, item_id: int) -> str:
         return self.items.get(item_id, {}).get("name", f"Item {item_id}")

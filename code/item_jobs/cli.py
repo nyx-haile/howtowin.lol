@@ -22,27 +22,36 @@ REVIEWS = ROOT / "site" / "local-reviews"  # git-ignored, dev server only
 def _train(a) -> None:
     from . import evaluate, model
     from .corpus import load_games
+    from .extract import HORIZON_MIN
 
     games, seen = load_games(a.raw_db, a.dragon, patches=a.patches, limit=a.limit, workers=a.workers)
     if len(games) < 100:
         raise SystemExit(f"only {len(games)} usable games of {seen}; need at least 100")
     value, held_out = model.fit_values(games)
-    t = model.table(games, held_out)
-    jobs, habits = model.JobModel.fit(t), model.Habits.fit(t)
-    report = {
-        "games": len(games), "matches_read": seen, "decisions": len(t["job"]),
-        "patches": dict(Counter(g.patch for g in games).most_common()),
-        "job_counts": dict(Counter(model.JOBS[j] for j in t["job"]).most_common()),
-        "value": evaluate.value_report(games, held_out),
-        "typical_interval_half_width": evaluate.smallest_visible_gap(jobs, t),
-        "penalty": jobs.penalty,
-        "choice": evaluate.choice_report(t),
-        "placebo": evaluate.placebo(t),
-    }
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    meta = {k: report[k] for k in ("games", "decisions", "patches", "value", "choice", "placebo")}
-    model.save(out, value, jobs, habits, meta)
+    report = {
+        "games": len(games), "matches_read": seen,
+        "patches": dict(Counter(g.patch for g in games).most_common()),
+        "value": evaluate.value_report(games, held_out),
+        "at": {},
+    }
+    for at in HORIZON_MIN:
+        t = model.table(games, held_out, at)
+        jobs, habits = model.JobModel.fit(t), model.Habits.fit(t)
+        report["at"][at] = scores = {
+            "decisions": len(t["job"]),
+            "job_counts": dict(Counter(model.JOBS[j] for j in t["job"]).most_common()),
+            "typical_interval_half_width": evaluate.smallest_visible_gap(jobs, t),
+            "penalty": jobs.penalty,
+            "choice": evaluate.choice_report(t),
+            "placebo": evaluate.placebo(t),
+        }
+        meta = {"at": at, **{k: report[k] for k in ("games", "patches", "value")},
+                **{k: scores[k] for k in ("decisions", "choice", "placebo")}}
+        # The purchase model keeps the plain name; review uses it by default.
+        path = out if at == "purchase" else out.with_name(f"{out.stem}.{at}{out.suffix}")
+        model.save(path, value, jobs, habits, meta)
     out.with_suffix(".report.json").write_text(json.dumps(report, indent=2))
     print(json.dumps(report, indent=2))
 
