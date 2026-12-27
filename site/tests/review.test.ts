@@ -39,7 +39,7 @@ test('a visitor can go from choosing a game to finishing a review', async ({ pag
 	await expect(page.getByText('These are fixed samples.')).toBeVisible();
 	await page.getByRole('link', { name: /Play as Akshan/ }).click();
 
-	await choose(page, /Get through their resistances/);
+	await choose(page, /Get through high resistances/);
 	await expect(page.getByText('Example numbers, not results')).toBeVisible();
 	await expect(page.getByText('Miss Fortune has 21%')).toBeVisible();
 	for (let left = 2; left > 0; left--) {

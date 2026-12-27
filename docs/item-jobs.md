@@ -17,6 +17,13 @@ The checks, always on games held out of the fit (`evaluate.py`):
 - Always taking the top-rated job would have gone better.
 - Shuffled choices give almost no "clear" verdicts.
 
+`proven()` tests all of these. Folds split by game. The report also scores the
+choices of players who appear in no training game, but does not gate on it:
+ladder games share too many players to split cleanly by both.
+
+Percent and flat penetration are separate jobs. Percent gains value as enemy
+resistances rise and flat loses it, so one pooled effect would cancel out.
+
 Results are kept out of this repository, because it is public and training
 results are private. A real possible outcome is that item gaps are small and
 "one move far better" is rare for items.

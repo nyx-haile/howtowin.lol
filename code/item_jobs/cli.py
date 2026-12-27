@@ -41,7 +41,7 @@ def _train(a) -> None:
     }
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    meta = {k: report[k] for k in ("games", "decisions", "patches", "choice", "placebo")}
+    meta = {k: report[k] for k in ("games", "decisions", "patches", "value", "choice", "placebo")}
     model.save(out, value, jobs, habits, meta)
     out.with_suffix(".report.json").write_text(json.dumps(report, indent=2))
     print(json.dumps(report, indent=2))

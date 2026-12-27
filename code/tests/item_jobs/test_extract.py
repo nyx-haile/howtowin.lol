@@ -35,7 +35,7 @@ def game():
     (["Armor", "SpellDamage"], "<b>50</b> Armor", "armor"),
     (["SpellBlock", "Health"], "<b>50</b> Magic Resist", "mr"),
     (["Damage", "ArmorPenetration"], "<b>35%</b> Armor Penetration", "pen"),
-    (["SpellDamage", "MagicPenetration"], "<b>15</b> Magic Penetration", "pen"),
+    (["SpellDamage", "MagicPenetration"], "<b>15</b> Magic Penetration", "flatpen"),
     (["Health", "Damage"], "", "bruiser"),
     (["SpellDamage", "ManaRegen"], "", "support"),
     (["Health", "SpellDamage", "Mana", "ManaRegen"], "", "bruiser"),
@@ -48,6 +48,14 @@ def test_components_and_boots_are_not_decisions():
     assert item_job(item("x", 1300, ["Damage"])) is None
     assert item_job(item("x", 2200, ["Boots"])) is None
     assert item_job(item("x", 3000, ["Damage"], into=["1"])) is None
+
+
+def test_self_transforming_item_is_completed():
+    circlet = item("Circlet", 2250, ["Damage"], into=["2"])
+    crown = item("Crown", 2250, ["Damage"])
+    assert ItemBook({"1": circlet, "2": crown}, "x").jobs.get(1) is None
+    crown["gold"]["purchasable"] = False
+    assert ItemBook({"1": circlet, "2": crown}, "x").jobs == {1: "damage"}
 
 
 def test_undone_purchase_counts_once(game):

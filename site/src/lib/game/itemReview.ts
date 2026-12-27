@@ -11,6 +11,7 @@ export type ItemJob =
 	| 'damage'
 	| 'bruiser'
 	| 'pen'
+	| 'flatpen'
 	| 'antiheal'
 	| 'armor'
 	| 'mr'
@@ -130,24 +131,27 @@ export function clue(review: ItemReview, moment: ItemMoment, job: ItemJob): stri
 	const rows = moment.scoreboard ?? [];
 	const me = rows.find((r) => r.id === review.playerId);
 	const foes = rows.filter((r) => participantById(review.replay, r.id)?.team !== review.team);
-	const most = (key: 'armor' | 'mr' | 'vamp') => {
-		const top = [...foes].sort((a, b) => b[key] - a[key])[0];
-		const who = top && participantById(review.replay, top.id);
-		return who ? { name: championName(who.champion), value: top[key] } : null;
+	const extreme = (key: 'armor' | 'mr' | 'vamp', end: 'most' | 'least') => {
+		const sorted = [...foes].sort((a, b) => a[key] - b[key]);
+		const row = end === 'most' ? sorted.at(-1) : sorted[0];
+		const who = row && participantById(review.replay, row.id);
+		return who ? { name: championName(who.champion), value: row[key] } : null;
 	};
 	const physical = Math.round(s.enemy_physical_share * 100);
 	switch (job) {
 		case 'antiheal': {
-			const top = most('vamp');
+			const top = extreme('vamp', 'most');
 			const sum = `Their life steal and omnivamp add up to ${Math.round(s.enemy_sustain)}%.`;
 			return top && top.value > 0 ? `${sum} ${top.name} has ${top.value}%.` : sum;
 		}
-		case 'pen': {
+		case 'pen':
+		case 'flatpen': {
 			const magic = !!me && me.magic > me.physical;
-			const top = most(magic ? 'mr' : 'armor');
+			const end = job === 'pen' ? 'most' : 'least';
+			const who = extreme(magic ? 'mr' : 'armor', end);
 			const kind = magic ? 'magic resist' : 'armor';
 			const average = Math.round(magic ? s.enemy_mr : s.enemy_armor);
-			return `They average ${average} ${kind}.${top ? ` ${top.name} has the most, ${top.value}.` : ''}`;
+			return `They average ${average} ${kind}.${who ? ` ${who.name} has the ${end}, ${who.value}.` : ''}`;
 		}
 		case 'armor':
 			return `${physical}% of their damage so far is physical. You have ${Math.round(s.own_armor)} armor.`;
