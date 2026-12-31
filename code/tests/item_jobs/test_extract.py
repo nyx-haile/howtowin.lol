@@ -4,6 +4,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from item_jobs.corpus import book_for
 from item_jobs.extract import STATE_FEATURES, extract, first_parts
 from item_jobs.jobs import JOB_INDEX, ItemBook, item_job
 
@@ -56,6 +57,11 @@ def test_self_transforming_item_is_completed():
     assert ItemBook({"1": circlet, "2": crown}, "x").jobs.get(1) is None
     crown["gold"]["purchasable"] = False
     assert ItemBook({"1": circlet, "2": crown}, "x").jobs == {1: "damage"}
+
+
+def test_game_without_a_version_has_no_item_list():
+    assert book_for("", {"14.15": BOOK}) is None
+    assert book_for("14.16", {"14.15": BOOK}) is BOOK
 
 
 def test_undone_purchase_counts_once(game):
