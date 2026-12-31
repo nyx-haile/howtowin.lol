@@ -1,0 +1,240 @@
+"""What players of each rank do, and which habits are worth talking about.
+
+Three questions, answered from the public all-ranks set:
+
+1. What is normal for this role, rank and champion?
+2. Does a habit repeat from game to game? If a player's odd games don't
+   resemble their even games, it is luck and stays out of the report.
+3. Which habits separate one rank from the next, with the others held equal?
+   Win rate can't answer this: matchmaking holds everyone near 50%.
+
+The result is one small JSON file. A report needs only that file and the
+player's own games, so it costs next to nothing to serve.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from item_jobs.model import ValueModel
+
+from .habits import ALL, HABITS
+from .words import HABIT
+
+TIERS = ["IRON", "BRONZE", "SILVER", "GOLD", "PLATINUM", "EMERALD", "DIAMOND",
+         "MASTER", "GRANDMASTER", "CHALLENGER"]
+MIN_GAMES = 8          # in one role, for a player to count when measuring repeatability
+MIN_RELIABILITY = 0.5  # over 20 games
+CHAMPION_PRIOR = 40    # games of the role average mixed into each champion's own
+NEIGHBOURS = 12        # champions kept per champion for "players also play"
+
+
+def load(folder: str | Path) -> pd.DataFrame:
+    files = sorted(Path(folder).glob("*.parquet"))
+    df = pd.concat([pd.read_parquet(f) for f in files], ignore_index=True)
+    df = df[df.tier.isin(TIERS)].drop_duplicates(["match", "player"])
+    return df.assign(rank=df.tier.map(TIERS.index))
+
+
+def measure(df: pd.DataFrame, habit) -> pd.Series:
+    """The habit's value per game; NaN where it can't be measured."""
+    v = habit.value(df).astype(float)
+    return v if habit.where is None else v.where(habit.where(df))
+
+
+def _fit_role(d: pd.DataFrame, habit) -> tuple[dict, pd.Series]:
+    """Averages for one role, and each game's distance from what is normal."""
+    v = measure(d, habit)
+    ok = v.notna()
+    d, v = d[ok], v[ok]
+    offset = pd.Series(0.0, index=sorted(d.champion.unique()))
+    for _ in range(3):   # rank averages and champion offsets, alternated
+        tier = (v - d.champion.map(offset)).groupby(d["rank"]).mean()
+        left = (v - d["rank"].map(tier)).groupby(d.champion).agg(["sum", "size"])
+        offset = left["sum"] / (left["size"] + CHAMPION_PRIOR)
+    gap = v - d["rank"].map(tier) - d.champion.map(offset)
+    return {"tier": {TIERS[i]: round(float(x), 4) for i, x in tier.items()},
+            "champion": {c: round(float(x), 4) for c, x in offset.items()}}, gap
+
+
+def _spread(d: pd.DataFrame, gap: pd.Series) -> dict | None:
+    """Split game-to-game noise from lasting differences between players."""
+    g = pd.DataFrame({"p": d.loc[gap.index, "player"], "v": gap})
+    by = g.groupby("p").v
+    n = by.size()
+    keep = n[n >= MIN_GAMES].index
+    if len(keep) < 50:
+        return None
+    n, mean, var = n[keep], by.mean()[keep], by.var()[keep]
+    noise = float(np.average(var, weights=n - 1))
+    lasting = max(1e-9, float(mean.var() - (noise / n).mean()))
+    return {"noise": round(noise ** 0.5, 4), "player_sd": round(lasting ** 0.5, 4),
+            "reliability20": round(lasting / (lasting + noise / 20), 3), "players": len(keep)}
+
+
+def fit(df: pd.DataFrame) -> dict:
+    ref: dict = {"tiers": TIERS, "games": int(df.match.nunique()),
+                 "patches": sorted(df.patch.unique().tolist()), "habits": {}, "ladder": {},
+                 "curves": {}, "also_play": {}}
+    gaps: dict[str, dict[str, pd.Series]] = {r: {} for r in ALL}
+    for role in ALL:
+        d = df[df.role == role]
+        for h in HABITS:
+            if role not in h.roles:
+                continue
+            table, gap = _fit_role(d, h)
+            spread = _spread(d, gap)
+            if spread is None:
+                continue
+            ref["habits"].setdefault(h.key, {})[role] = table | spread
+            gaps[role][h.key] = gap + d.loc[gap.index, "rank"].map(
+                {i: table["tier"][t] for i, t in enumerate(TIERS) if t in table["tier"]})
+        ref["ladder"][role] = _ladder(d, gaps[role], ref["habits"], role)
+        ref["curves"][role] = {TIERS[i]: _curve(g.cs_curve) for i, g in d.groupby("rank")}
+        ref["also_play"][role] = also_play(pool_table(d))
+    return ref
+
+
+def refresh(ref: dict, df: pd.DataFrame) -> dict:
+    """Move the averages to newer games and keep everything else.
+
+    What is normal shifts with each patch and needs few games to measure. Which
+    habits repeat and which separate ranks shifts slowly and needs thousands of
+    players, so those stay as fitted on the large set.
+    """
+    ref = json.loads(json.dumps(ref))
+    for role in ALL:
+        d = df[df.role == role]
+        for h in HABITS:
+            table = ref["habits"].get(h.key, {}).get(role)
+            if table is None:
+                continue
+            new, _ = _fit_role(d, h)
+            table["tier"] = new["tier"]
+            table["champion"] |= new["champion"]
+        ref["curves"][role] = {TIERS[i]: _curve(g.cs_curve) for i, g in d.groupby("rank")}
+    ref["averages_from"] = sorted(df.patch.unique().tolist())
+    return ref
+
+
+def _curve(curves: pd.Series) -> list[float]:
+    """Average CS at each minute, among games that lasted that long."""
+    longest = max(map(len, curves))
+    m = np.full((len(curves), longest), np.nan)
+    for i, c in enumerate(curves):
+        m[i, :len(c)] = c
+    enough = (~np.isnan(m)).sum(0) >= 100
+    return [round(float(x), 1) for x in np.nanmean(m[:, enough], 0)]
+
+
+def fit_value(folder: str | Path) -> list[float]:
+    """Win probability from the board, on every rank. Same model as item_jobs."""
+    s = pd.concat([pd.read_parquet(f) for f in sorted(Path(folder).glob("*.states"))], ignore_index=True)
+    weight = 1 / s.groupby("match").match.transform("size")
+    v = ValueModel.fit(np.vstack(s.s), s.minute.to_numpy(), s.blue_won.to_numpy(float), weight.to_numpy())
+    return v.weights.tolist()
+
+
+def pool_table(d: pd.DataFrame) -> pd.DataFrame:
+    """Games per player per champion in one role, for players with enough games."""
+    c = d.groupby(["player", "champion"]).size().unstack(fill_value=0)
+    return c[c.sum(axis=1) >= MIN_GAMES]
+
+
+def also_play(pools: pd.DataFrame) -> dict[str, dict[str, list[float]]]:
+    """For players of each champion: which others they play, against everyone.
+
+    Each entry is [share of this champion's players, share of all players].
+    """
+    if len(pools) < 50:
+        return {}
+    x = (pools.to_numpy() > 0).astype(float)
+    names, popular, both = list(pools.columns), x.sum(0), x.T @ x
+    out = {}
+    for i, a in enumerate(names):
+        if popular[i] < 10:
+            continue
+        # 20 average players mixed in, so a champion with few players says little.
+        share = (both[i] + 20 * popular / len(x)) / (popular[i] + 20)
+        share[i] = 0
+        lift = share / np.sqrt(popular / len(x) + 0.02)
+        out[a] = {names[j]: [round(float(share[j]), 3), round(float(popular[j] / len(x)), 3)]
+                  for j in np.argsort(-lift)[:NEIGHBOURS]}
+    return out
+
+
+def suggest(table: dict, pool: dict[str, int]) -> list[tuple[str, float]]:
+    """Champions played by people with this pool, most distinctive first."""
+    score: dict[str, float] = {}
+    for mine, n in pool.items():
+        for other, (share, everyone) in table.get(mine, {}).items():
+            if other not in pool:
+                score[other] = score.get(other, 0) + n ** 0.5 * share / (everyone + 0.02) ** 0.5
+    return sorted(score.items(), key=lambda kv: -kv[1])
+
+
+def check_suggestions(df: pd.DataFrame) -> dict:
+    """Hide one champion from a player's pool. Do we name it in five tries?
+
+    Players in the test fold never help build the table that is tested.
+    """
+    out = {}
+    for role in ALL:
+        pools = pool_table(df[df.role == role])
+        fold = np.arange(len(pools)) % 5
+        np.random.default_rng(0).shuffle(fold)
+        ours, popular = [], []
+        for k in range(5):
+            train = pools[fold != k]
+            table, common = also_play(train), (train > 0).sum().sort_values(ascending=False).index
+            for _, row in pools[fold == k].iterrows():
+                pool = row[row > 0].sort_values(ascending=False)
+                if len(pool) < 3:
+                    continue
+                for hidden in pool.index[1:4]:
+                    known = pool.drop(hidden).to_dict()
+                    ours.append(hidden in [c for c, _ in suggest(table, known)[:5]])
+                    popular.append(hidden in [c for c in common if c not in known][:5])
+        out[role] = {"named": round(float(np.mean(ours)), 3), "most_popular_named": round(float(np.mean(popular)), 3),
+                     "tries": len(ours)}
+    return out
+
+
+def _ladder(d: pd.DataFrame, values: dict[str, pd.Series], habits: dict, role: str) -> dict:
+    """Ranks gained per one player-sized step of each habit, others held equal."""
+    # Only habits a report can name. Deaths go in once, as time spent dead: the
+    # other death counts overlap with it and would split its weight between them.
+    keys = [k for k in values if k in HABIT and habits[k][role]["reliability20"] >= MIN_RELIABILITY]
+    x = pd.DataFrame({k: values[k] for k in keys})
+    n = d.groupby("player").size()
+    g = x.join(d[["player", "rank"]]).groupby("player")
+    m = g.mean()[n >= MIN_GAMES].dropna()
+    if len(m) < 100:
+        return {"weights": {}, "r2": None, "players": len(m)}
+    y = m.pop("rank").to_numpy()
+    scale = np.array([habits[k][role]["player_sd"] for k in keys])
+    z = (m[keys].to_numpy() - m[keys].to_numpy().mean(0)) / scale
+    fold = np.arange(len(z)) % 5
+    np.random.default_rng(0).shuffle(fold)
+
+    def solve(a, b):
+        return np.linalg.solve(a.T @ a + 5 * np.eye(a.shape[1]), a.T @ (b - b.mean()))
+
+    guess = np.empty(len(y))
+    for k in range(5):
+        tr = fold != k
+        guess[~tr] = y[tr].mean() + z[~tr] @ solve(z[tr], y[tr])
+    draws = np.array([solve(z[i], y[i]) for i in
+                      (np.random.default_rng(s).integers(0, len(y), len(y)) for s in range(100))])
+    return {"weights": {k: round(float(w), 3) for k, w in zip(keys, solve(z, y))},
+            "se": {k: round(float(s), 3) for k, s in zip(keys, draws.std(0))},
+            "r2": round(float(1 - ((y - guess) ** 2).sum() / ((y - y.mean()) ** 2).sum()), 3),
+            "players": len(y)}
+
+
+def save(ref: dict, path: str | Path) -> None:
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    Path(path).write_text(json.dumps(ref))

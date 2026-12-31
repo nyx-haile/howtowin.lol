@@ -10,6 +10,9 @@ dependencies = [
     "torch",
     "numpy",
     "pytest",
+    "orjson",
+    "pandas",
+    "pyarrow",
 ]
 
 [tool.pytest.ini_options]

@@ -42,3 +42,7 @@ logs/
 # Item-job coaching: trained models, reports and players' own games stay private
 data/item_jobs/
 site/local-reviews/
+
+# Player reports: benchmarks, and players' own games and reports stay private
+data/player_report/
+site/local-reports/
