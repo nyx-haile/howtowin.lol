@@ -146,6 +146,10 @@
 		flex-direction: column;
 		gap: 6px;
 	}
+	p + p,
+	ul + p {
+		margin-top: 12px;
+	}
 	code {
 		background: var(--bg-hover);
 		padding: 1px 6px;
