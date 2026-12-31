@@ -17,7 +17,7 @@ from item_jobs.model import ValueModel
 from item_jobs.review import compact_replay
 
 from . import moments
-from .benchmark import MIN_RELIABILITY, length_offset, measure, suggest
+from .benchmark import MIN_RELIABILITY, measure, normal, patch_order, suggest
 from .extract import rows
 from .habits import BY_KEY
 from .words import DEATHS, HABIT, NOT_A_HABIT, PERCENT, ROLE, next_tier, show
@@ -41,21 +41,19 @@ def compare(d: pd.DataFrame, key: str, tier: str, ref: dict) -> dict | None:
     v = measure(d, BY_KEY[key]).dropna()
     if len(v) < MIN_REPORT_GAMES:
         return None
-    offset = (d.champion[v.index].map(table["champion"]).fillna(0.0)
-              + length_offset(table, d.minutes[v.index]))
-    normal = table["tier"][tier] + offset
-    gap = float((v - normal).mean())
+    expected = normal(ref, key, role, tier, d.loc[v.index])
+    gap = float((v - expected).mean())
     var, noise = table["player_sd"] ** 2, table["noise"] ** 2 / len(v)
     keep = var / (var + noise)
     steps = keep * gap / table["player_sd"]
     sd = sqrt(max(1e-9, 1 - keep))
     better = BY_KEY[key].better
     up = next_tier(tier, ref["tiers"])
-    above = table["tier"].get(up) if up else None
+    above = float(normal(ref, key, role, up, d.loc[v.index]).mean()) if up in table["tier"] else None
     return {
-        "key": key, "values": v, "normal": normal,
-        "you": float(v.mean()), "peers": float(normal.mean()),
-        "above": None if above is None else float(above + offset.mean()),
+        "key": key, "values": v, "normal": expected,
+        "you": float(v.mean()), "peers": float(expected.mean()),
+        "above": above,
         "steps": steps * better,    # positive is the side higher ranks are on
         "sure": 0.5 * (1 + erf(abs(steps) / sd / sqrt(2))),
         "repeats": table["reliability20"],
@@ -135,7 +133,14 @@ def finding(c: dict, d: pd.DataFrame, tier: str, ref: dict, games: list, weak: b
 def cs_curve(d: pd.DataFrame, tier: str, ref: dict) -> dict:
     """CS by minute beside the player's rank, moved to the champions they play."""
     role = d.role.iloc[0]
-    table = ref["curves"][role]
+    # Each season's curve counts as much as the games played in it.
+    share = d.patch.str.split(".").str[0].value_counts(normalize=True)
+    sets = [(w, ref.get("seasons", {}).get(s, {}).get("curves", {}).get(role, {})) for s, w in share.items()]
+    base, table = ref["curves"][role], {}
+    for t in (tier, next_tier(tier, ref["tiers"])):
+        if t in base:
+            lines = [(w, c.get(t) or base[t]) for w, c in sets]
+            table[t] = [sum(w * x[m] for w, x in lines) for m in range(min(len(x) for _, x in lines))]
     n = min(25, min(len(table[tier]), int(np.median([len(c) for c in d.cs_curve]))))
     mine = [round(float(np.mean([c[m] for c in d.cs_curve if len(c) > m])), 1) for m in range(n)]
     early = ref["habits"].get("farm_early", {}).get(role)
@@ -236,7 +241,7 @@ def build(saved: list[dict], puuid: str, tier: str, ref: dict, label: str,
                    "next_tier": up if up in ref["curves"][role] else None,
                    "games": len(d), "wins": int(d.won.sum()),
                    "normals": sum(s["match"]["info"]["queueId"] == 400 for _, s in flat), "other_games": len(saved) - len(d),
-                   "patches": sorted(d.patch.unique().tolist(), key=lambda p: [int(x) for x in p.split(".")])},
+                   "patches": patch_order(d.patch)},
         "focus": focus,
         "unusual": unusual,
         "strengths": good,
@@ -253,11 +258,13 @@ def build(saved: list[dict], puuid: str, tier: str, ref: dict, label: str,
                    "deaths": int(r.deaths), "side": "blue" if g.team == 100 else "red", "seat": g.pid}
                   for r, g in zip(d.itertuples(), games)],
         "replays": {str(i): _replay(flat[i][1], f"game-{i + 1}") for i in used},
-        "evidence": {"games": ref["games"], "patches": ref["patches"],
+        "evidence": {"games": ref["games"] + sum(s["games"] for s in ref.get("seasons", {}).values()),
+                     "patches": patch_order(ref["patches"] + [p for s in ref.get("seasons", {}).values()
+                                                              for p in s["patches"]]),
                      # Riot changes when minions spawn and what gold is worth
                      # between seasons, so old averages can mislead.
                      "same_season": {p.split(".")[0] for p in d.patch}
-                     <= {p.split(".")[0] for p in ref.get("averages_from", ref["patches"])}},
+                     <= {p.split(".")[0] for p in ref["patches"]} | set(ref.get("seasons", {}))},
     }
 
 

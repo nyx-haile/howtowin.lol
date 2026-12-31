@@ -74,7 +74,7 @@ def test_only_the_chosen_role_and_season_count():
 
 def test_long_games_are_compared_with_long_games():
     """Everyone is dead for longer late on, so that alone is not a habit."""
-    d = pd.DataFrame([{"role": "BOTTOM", "champion": "Jinx", "minutes": 40.0, "time_dead": 40 * 0.6 * 9.0}] * 12)
+    d = pd.DataFrame([{"role": "BOTTOM", "champion": "Jinx", "minutes": 40.0, "patch": "15.15", "time_dead": 40 * 0.6 * 9.0}] * 12)
     ref = fake.reference()
     before = report.compare(d, "time_dead", "GOLD", ref)
     ref["habits"]["time_dead"]["BOTTOM"]["length"] = [0.0] * 9 + [3.0, 3.0]
@@ -89,6 +89,17 @@ def test_far_from_normal_without_a_link_to_rank_is_told_separately():
                for n in range(1, 13)], ref)
     assert "time_dead" not in {f["key"] for f in r["focus"]}
     assert [f["key"] for f in r["unusual"]] == ["time_dead"]
+
+
+def test_each_game_is_compared_with_its_own_season():
+    ref = fake.reference()
+    newer = json.loads(json.dumps(ref["habits"]))
+    newer["time_dead"]["BOTTOM"]["tier"]["GOLD"] = 10
+    ref["seasons"] = {"16": {"habits": newer, "curves": {}, "games": 500, "patches": ["16.20"]}}
+    d = pd.DataFrame([{"role": "BOTTOM", "champion": "Jinx", "minutes": 30.0, "time_dead": 100.0, "patch": p}
+                      for p in ["15.15", "16.20"] * 4])
+    c = report.compare(d, "time_dead", "GOLD", ref)
+    assert c["normal"].tolist() == [6, 10] * 4
 
 
 def test_normals_count_only_when_asked():
@@ -113,7 +124,7 @@ def test_report_holds_no_ids_or_names():
 
 
 def test_old_season_is_flagged():
-    ref = fake.reference() | {"averages_from": ["14.3"]}
+    ref = fake.reference() | {"patches": ["14.3"]}
     assert not build([fake.game(n) for n in range(1, 13)], ref)["evidence"]["same_season"]
 
 

@@ -53,21 +53,34 @@ def measure(df: pd.DataFrame, habit) -> pd.Series:
     return v if habit.where is None else v.where(habit.where(df))
 
 
-def _fit_role(d: pd.DataFrame, habit) -> tuple[dict, pd.Series]:
-    """Averages for one role, and each game's distance from what is normal."""
+def shrink(left: pd.DataFrame, start: pd.Series) -> pd.Series:
+    """Averages pulled toward `start`, more so where there are few games."""
+    left = left.reindex(start.index, fill_value=0)
+    return (left["sum"] + CHAMPION_PRIOR * start) / (left["size"] + CHAMPION_PRIOR)
+
+
+def _fit_role(d: pd.DataFrame, habit, start: dict | None = None) -> tuple[dict, pd.Series]:
+    """Averages for one role, and each game's distance from what is normal.
+
+    `start` holds offsets from an older fit, used where these games are few.
+    """
+    start = start or {}
     v = measure(d, habit)
     ok = v.notna()
     d, v = d[ok], v[ok]
-    offset = pd.Series(0.0, index=sorted(d.champion.unique()))
+    names = sorted(set(d.champion) | set(start.get("champion", {})))
+    champion0 = pd.Series(start.get("champion", {}), dtype=float).reindex(names, fill_value=0.0)
+    length0 = pd.Series(start.get("length", [0.0] * len(LENGTHS)))
+    offset = champion0
     mark = np.abs(d.minutes.to_numpy()[:, None] - np.array(LENGTHS)).argmin(1)
-    length = pd.Series(0.0, index=range(len(LENGTHS)))
-    longer = np.zeros(len(d))
+    length = length0
+    longer = np.interp(d.minutes, LENGTHS, length)
     for _ in range(4):   # rank averages, champion offsets and length offsets, alternated
         tier = (v - d.champion.map(offset) - longer).groupby(d["rank"]).mean()
         left = (v - d["rank"].map(tier) - longer).groupby(d.champion).agg(["sum", "size"])
-        offset = left["sum"] / (left["size"] + CHAMPION_PRIOR)
+        offset = shrink(left, champion0)
         left = (v - d["rank"].map(tier) - d.champion.map(offset)).groupby(mark).agg(["sum", "size"])
-        length = (left["sum"] / (left["size"] + CHAMPION_PRIOR)).reindex(length.index, fill_value=0.0)
+        length = shrink(left, length0)
         longer = np.interp(d.minutes, LENGTHS, length)
     gap = v - d["rank"].map(tier) - d.champion.map(offset) - longer
     return {"tier": {TIERS[i]: round(float(x), 4) for i, x in tier.items()},
@@ -114,26 +127,42 @@ def fit(df: pd.DataFrame) -> dict:
 
 
 def refresh(ref: dict, df: pd.DataFrame) -> dict:
-    """Move the averages to newer games and keep everything else.
+    """Add a newer season's averages beside the ones already there.
 
-    What is normal shifts with each patch and needs few games to measure. Which
+    What is normal shifts with each season and needs few games to measure. Which
     habits repeat and which separate ranks shifts slowly and needs thousands of
-    players, so those stay as fitted on the large set.
+    players, so those stay as fitted on the large set. Champion and length
+    offsets start from the large set too, and move as far as the games support.
     """
     ref = json.loads(json.dumps(ref))
+    seasons = df.patch.str.split(".").str[0]
+    season = seasons.mode()[0]
+    df = df[seasons == season]
+    new: dict = {"games": int(df.match.nunique()), "patches": patch_order(df.patch), "habits": {}, "curves": {}}
     for role in ALL:
         d = df[df.role == role]
         for h in HABITS:
-            table = ref["habits"].get(h.key, {}).get(role)
-            if table is None:
-                continue
-            new, _ = _fit_role(d, h)
-            table["tier"] = new["tier"]
-            table["champion"] |= new["champion"]
-            table["length"] = new["length"]
-        ref["curves"][role] = {TIERS[i]: _curve(g.cs_curve) for i, g in d.groupby("rank")}
-    ref["averages_from"] = sorted(df.patch.unique().tolist())
+            old = ref["habits"].get(h.key, {}).get(role)
+            if old is not None:
+                new["habits"].setdefault(h.key, {})[role] = _fit_role(d, h, old)[0]
+        new["curves"][role] = {TIERS[i]: _curve(g.cs_curve) for i, g in d.groupby("rank")}
+    ref.setdefault("seasons", {})[season] = new
     return ref
+
+
+def patch_order(patches) -> list[str]:
+    return sorted(set(patches), key=lambda p: [int(x) for x in p.split(".")])
+
+
+def normal(ref: dict, key: str, role: str, tier: str, d: pd.DataFrame) -> pd.Series:
+    """What this rank does in each of these games: same season, champion and length."""
+    base = ref["habits"][key][role]
+    out = pd.Series(np.nan, index=d.index)
+    for season, g in d.groupby(d.patch.str.split(".").str[0]):
+        t = ref.get("seasons", {}).get(season, {}).get("habits", {}).get(key, {}).get(role, base)
+        t = t if tier in t["tier"] else base
+        out[g.index] = t["tier"][tier] + g.champion.map(t["champion"]).fillna(0.0) + length_offset(t, g.minutes)
+    return out
 
 
 def _curve(curves: pd.Series) -> list[float]:

@@ -3,7 +3,7 @@
     python -m player_report.cli corpus                      # public all-ranks set (hours, resumable)
     python -m player_report.cli benchmark                   # what is normal, what repeats, what separates ranks
     python -m player_report.cli crawl   --platform na1      # current games from every rank, on your own key
-    python -m player_report.cli refresh                     # move the averages to those games
+    python -m player_report.cli refresh                     # add averages from those games
     python -m player_report.cli report  --riot-id "Name#TAG" --platform na1
 """
 from __future__ import annotations
@@ -58,7 +58,8 @@ def _refresh(a) -> None:
 
     ref = benchmark.refresh(json.loads(Path(a.reference).read_text()), benchmark.load(a.recent))
     benchmark.save(ref, a.reference)
-    print(f"averages now come from patches {', '.join(ref['averages_from'])}")
+    for season, s in ref["seasons"].items():
+        print(f"season {season}: {s['games']} games, patches {', '.join(s['patches'])}")
 
 
 def _report(a) -> None:
@@ -102,7 +103,7 @@ def main(argv=None) -> None:
     p.add_argument("--players-per-tier", type=int, default=40)
     p.add_argument("--games-each", type=int, default=20)
     p.set_defaults(run=_crawl)
-    sub.add_parser("refresh", help="move the averages to the crawled games").set_defaults(run=_refresh)
+    sub.add_parser("refresh", help="add averages from the crawled games").set_defaults(run=_refresh)
     p = sub.add_parser("report", help="fetch one player's games and write their report")
     p.add_argument("--riot-id", required=True)
     p.add_argument("--platform", default="na1")

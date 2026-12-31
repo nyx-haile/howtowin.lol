@@ -55,10 +55,11 @@ and how often suggestions name a champion that was hidden.
 ## Averages go stale, habits less so
 
 The public all-ranks set is from mid-2025. Riot changes minion timing and gold
-between seasons, so a current player needs current averages. `crawl` collects
-recent games from Iron to Diamond on your own key, and `refresh` replaces the
-averages while keeping what needs thousands of players to measure. Until then
-the page warns that the comparison is from an older season.
+between seasons, so `crawl` collects recent games from Iron to Diamond on your
+own key, and `refresh` adds that season's averages beside the old ones. Each of
+the player's games is compared with its own season. What needs thousands of
+players to measure stays as fitted on the large set. If a report holds games
+from a season without averages, the page warns.
 
 ## Running it
 
