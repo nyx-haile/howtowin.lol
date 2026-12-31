@@ -115,3 +115,18 @@ test('unfinished mock lessons stay out of production, and riot.txt stays in', as
 	const riot = await request.get('/riot.txt');
 	expect(await riot.text()).toBe(readFileSync('static/riot.txt', 'utf8'));
 });
+
+test('the privacy policy matches what the site and models do', async ({ page }) => {
+	const seen = record(page);
+	await page.goto('/privacy');
+	const policy = page.getByRole('article');
+	// The research model keeps a learned vector per account, so never claim otherwise.
+	await expect(policy).toContainText('not anonymous');
+	await expect(policy).not.toContainText(/anonymi[sz]ed/i);
+	await expect(policy).toContainText('Cloudflare');
+	// The one outside host the walkthrough contacts has to be disclosed.
+	await expect(policy).toContainText("Riot Games' public image server");
+	await page.goto('/review');
+	expect([...seen.hosts].filter((h) => h !== 'localhost')).toEqual(['ddragon.leagueoflegends.com']);
+	expect(await page.context().cookies()).toEqual([]);
+});
