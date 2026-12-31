@@ -61,6 +61,17 @@ def test_too_few_games_is_refused():
         build([fake.game(n) for n in range(1, 5)])
 
 
+def test_only_the_chosen_role_and_season_count():
+    games = [fake.game(n) for n in range(1, 13)]
+    season = games[0]["match"]["info"]["gameVersion"].split(".")[0]
+    for g in games[:3]:
+        g["match"]["info"]["gameVersion"] = "9.1.1.1"
+    r = report.build(games, ME, "GOLD", fake.reference(), "Me", "BOTTOM", season)
+    assert r["player"]["games"] == 9 and "9.1" not in r["player"]["patches"]
+    with pytest.raises(ValueError, match="only 0 games as top"):
+        report.build(games, ME, "GOLD", fake.reference(), "Me", "TOP")
+
+
 def test_a_habit_that_does_not_separate_ranks_is_never_stated():
     ref = fake.reference()
     ref["ladder"]["BOTTOM"]["se"]["pocket"] = 1.0

@@ -61,6 +61,7 @@ export RIOT_API_KEY=...                         # personal use only
 uv run python -m player_report.cli crawl --platform na1
 uv run python -m player_report.cli refresh
 uv run python -m player_report.cli report --riot-id "Name#TAG" --platform na1
+uv run python -m player_report.cli report --riot-id "Name#TAG" --offline --role TOP --season 15
 cd ../site && bun run dev                       # open /report
 ```
 

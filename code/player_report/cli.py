@@ -15,6 +15,8 @@ from pathlib import Path
 
 from item_jobs.riot import TIERS
 
+ROLES = ["TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY"]
+
 ROOT = Path(__file__).resolve().parents[2]
 PRIVATE = ROOT / "data" / "player_report"     # git-ignored
 REPORTS = ROOT / "site" / "local-reports"     # git-ignored, dev server only
@@ -74,12 +76,14 @@ def _report(a) -> None:
         raise SystemExit("this player has no solo queue rank; choose one to compare with, e.g. --tier GOLD")
     saved = [json.loads(p.read_text()) for p in sorted(folder.glob("*_*.json"))]
     try:
-        r = build(saved, who["puuid"], tier.upper(), json.loads(Path(a.reference).read_text()), a.riot_id)
+        r = build(saved, who["puuid"], tier.upper(), json.loads(Path(a.reference).read_text()), a.riot_id,
+                  a.role, a.season)
     except ValueError as e:
         raise SystemExit(f"no report: {e}") from None
     REPORTS.mkdir(parents=True, exist_ok=True)
-    (REPORTS / f"{folder.name}.json").write_text(json.dumps(r))
-    print(f"open /report/{folder.name} on the dev server")
+    name = "-".join(x.lower() for x in (folder.name, a.role, a.season) if x)
+    (REPORTS / f"{name}.json").write_text(json.dumps(r))
+    print(f"open /report/{name} on the dev server")
 
 
 def main(argv=None) -> None:
@@ -104,6 +108,8 @@ def main(argv=None) -> None:
     p.add_argument("--count", type=int, default=30)
     p.add_argument("--tier", type=str.upper, choices=TIERS + ["MASTER", "GRANDMASTER", "CHALLENGER"],
                    help="compare with this rank instead of the player's own")
+    p.add_argument("--role", type=str.upper, choices=ROLES, help="default: the role they play most")
+    p.add_argument("--season", help='only games from this season, e.g. "15" for patches 15.x')
     p.add_argument("--offline", action="store_true", help="use games already saved")
     p.set_defaults(run=_report)
     a = ap.parse_args(argv)

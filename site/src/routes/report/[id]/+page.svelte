@@ -24,7 +24,7 @@
 	<header>
 		<h1>{player.label}</h1>
 		<p>
-			Your last {player.games} ranked {player.role_name} games: {player.wins} wins, {player.games -
+			{player.games} ranked {player.role_name} games, patches {player.patches[0]} to {patch}: {player.wins} wins, {player.games -
 				player.wins} losses. Compared with {tier} players in the same role on the same champions.
 		</p>
 		{#if report.illustrative}

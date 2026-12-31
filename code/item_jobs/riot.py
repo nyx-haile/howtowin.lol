@@ -43,7 +43,9 @@ class RiotClient:
 
     def get(self, host: str, path: str):
         req = urllib.request.Request(self.base.format(host=host) + path,
-                                     headers={"X-Riot-Token": self.key})
+                                     headers={"X-Riot-Token": self.key,
+                                              # Riot turns away urllib's default name with a 403.
+                                              "User-Agent": "match-client/1.0"})
         for attempt in range(RETRIES):
             try:
                 with urllib.request.urlopen(req, timeout=30) as r:

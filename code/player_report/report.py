@@ -182,14 +182,22 @@ def _fit(name: str, role: str, ref: dict, found: list[dict]) -> str | None:
     return None
 
 
-def build(saved: list[dict], puuid: str, tier: str, ref: dict, label: str) -> dict:
-    """`saved` is a list of {"match", "timeline"} as Riot returns them."""
+def build(saved: list[dict], puuid: str, tier: str, ref: dict, label: str,
+          role: str | None = None, season: str | None = None) -> dict:
+    """`saved` is a list of {"match", "timeline"} as Riot returns them.
+
+    The role is the player's most played unless given. `season` is the first
+    part of the patch, such as "15", and keeps only that season's games.
+    """
+    if season:
+        saved = [s for s in saved if s["match"]["info"]["gameVersion"].split(".")[0] == season]
     flat = [(r, s) for s in saved for r in rows(s["match"], s["timeline"], puuid)]
     if not flat:
         raise ValueError("no ranked solo games of 15 minutes or more")
-    role, n = Counter(r["role"] for r, _ in flat).most_common(1)[0]
-    if n < MIN_REPORT_GAMES:
-        raise ValueError(f"only {n} games in one role; need {MIN_REPORT_GAMES}")
+    played = Counter(r["role"] for r, _ in flat)
+    role = role or played.most_common(1)[0][0]
+    if played[role] < MIN_REPORT_GAMES:
+        raise ValueError(f"only {played[role]} games as {ROLE[role]}; need {MIN_REPORT_GAMES}")
     if tier not in ref["curves"][role]:
         raise ValueError(f"no comparison games for {tier}")
     flat = sorted((x for x in flat if x[0]["role"] == role), key=lambda x: x[0]["start"])
