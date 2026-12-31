@@ -63,9 +63,13 @@ export interface PlayerReport {
 		games: number;
 		wins: number;
 		other_games: number;
+		/** How many of the games are normal draft, not ranked. */
+		normals?: number;
 		patches: string[];
 	};
 	focus: Finding[];
+	/** Far from normal, but with no proven link to rank. */
+	unusual?: Finding[];
 	strengths: Finding[];
 	ordinary: { name: string; you: string; peers: string }[];
 	unproven: string[];

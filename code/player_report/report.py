@@ -17,20 +17,23 @@ from item_jobs.model import ValueModel
 from item_jobs.review import compact_replay
 
 from . import moments
-from .benchmark import MIN_RELIABILITY, measure, suggest
+from .benchmark import MIN_RELIABILITY, length_offset, measure, suggest
 from .extract import rows
 from .habits import BY_KEY
 from .words import DEATHS, HABIT, NOT_A_HABIT, PERCENT, ROLE, next_tier, show
 
-MIN_REPORT_GAMES = 8
+# Findings are right about as often from 3 games as from 10; fewer games only
+# mean fewer findings, because the certainty rule already asks for more proof.
+MIN_REPORT_GAMES = 5
 SURE = 0.9             # how sure before something is stated as a habit
 NOTABLE = 0.4          # and at least this many player-to-player steps from normal
+FAR, FAR_SURE = 1.0, 0.95   # the higher bar for a habit with no proven link to rank
 MIN_LIFT = 1.15        # a suggestion must be clearly more common among players like this
 SPLIT_T = 2.5          # how far apart two halves must be to call them different
 
 
 def compare(d: pd.DataFrame, key: str, tier: str, ref: dict) -> dict | None:
-    """The player against their own rank, on the champions they played."""
+    """The player against their own rank, on the same champions in games as long."""
     role = d.role.iloc[0]
     table = ref["habits"].get(key, {}).get(role)
     if table is None or tier not in table["tier"]:
@@ -38,7 +41,8 @@ def compare(d: pd.DataFrame, key: str, tier: str, ref: dict) -> dict | None:
     v = measure(d, BY_KEY[key]).dropna()
     if len(v) < MIN_REPORT_GAMES:
         return None
-    offset = d.champion[v.index].map(table["champion"]).fillna(0.0)
+    offset = (d.champion[v.index].map(table["champion"]).fillna(0.0)
+              + length_offset(table, d.minutes[v.index]))
     normal = table["tier"][tier] + offset
     gap = float((v - normal).mean())
     var, noise = table["player_sd"] ** 2, table["noise"] ** 2 / len(v)
@@ -183,12 +187,14 @@ def _fit(name: str, role: str, ref: dict, found: list[dict]) -> str | None:
 
 
 def build(saved: list[dict], puuid: str, tier: str, ref: dict, label: str,
-          role: str | None = None, season: str | None = None) -> dict:
+          role: str | None = None, season: str | None = None, normals: bool = False) -> dict:
     """`saved` is a list of {"match", "timeline"} as Riot returns them.
 
     The role is the player's most played unless given. `season` is the first
     part of the patch, such as "15", and keeps only that season's games.
+    Normal draft games count only with `normals`: the comparison is all ranked.
     """
+    saved = [s for s in saved if normals or s["match"]["info"]["queueId"] == 420]
     if season:
         saved = [s for s in saved if s["match"]["info"]["gameVersion"].split(".")[0] == season]
     flat = [(r, s) for s in saved for r in rows(s["match"], s["timeline"], puuid)]
@@ -213,18 +219,26 @@ def build(saved: list[dict], puuid: str, tier: str, ref: dict, label: str,
     strong = sorted((c for c in stated if c["steps"] > 0), key=lambda c: -c["priority"])
     focus = [finding(c, d, tier, ref, games, True) for c in weak[:2]]
     good = [finding(c, d, tier, ref, games, False) for c in strong[:2]]
+    # Deaths can't separate ranks: in a matched game every death is someone
+    # else's kill, so each rank averages about the same. A player far outside
+    # normal is still told, with the page saying the effect on rank is unproven.
+    far = [c for k in HABIT if not matters(k, role, ref) and (c := compare(d, k, tier, ref))
+           and c["repeats"] >= MIN_RELIABILITY and c["steps"] <= -FAR and c["sure"] >= FAR_SURE]
+    unusual = [finding(c, d, tier, ref, games, True) for c in sorted(far, key=lambda c: c["steps"])[:1]]
     named = {f["key"] for f in focus + good}
 
-    used = sorted({m["game"] for f in focus for m in f["moments"]})
+    used = sorted({m["game"] for f in focus + unusual for m in f["moments"]})
     up = next_tier(tier, ref["tiers"])
     return {
         "schema": "howl.player_report/1",
         "illustrative": False,
         "player": {"label": label, "role": role, "role_name": ROLE[role], "tier": tier,
                    "next_tier": up if up in ref["curves"][role] else None,
-                   "games": len(d), "wins": int(d.won.sum()), "other_games": len(saved) - len(d),
+                   "games": len(d), "wins": int(d.won.sum()),
+                   "normals": sum(s["match"]["info"]["queueId"] == 400 for _, s in flat), "other_games": len(saved) - len(d),
                    "patches": sorted(d.patch.unique().tolist(), key=lambda p: [int(x) for x in p.split(".")])},
         "focus": focus,
+        "unusual": unusual,
         "strengths": good,
         "ordinary": [{"name": HABIT[c["key"]]["name"], "you": show(c["key"], c["you"]),
                       "peers": show(c["key"], c["peers"])}

@@ -69,7 +69,8 @@ def _report(a) -> None:
 
     folder = player_dir(PRIVATE / "players", a.riot_id)
     if not a.offline:
-        folder = fetch(RiotClient.from_env(), a.riot_id, a.platform, a.count, PRIVATE / "players")
+        folder = fetch(RiotClient.from_env(), a.riot_id, a.platform, a.count, PRIVATE / "players",
+                       (420, 400) if a.normals else (420,))
     who = json.loads((folder / "player.json").read_text())
     tier = a.tier or who.get("tier")
     if not tier:
@@ -77,11 +78,11 @@ def _report(a) -> None:
     saved = [json.loads(p.read_text()) for p in sorted(folder.glob("*_*.json"))]
     try:
         r = build(saved, who["puuid"], tier.upper(), json.loads(Path(a.reference).read_text()), a.riot_id,
-                  a.role, a.season)
+                  a.role, a.season, a.normals)
     except ValueError as e:
         raise SystemExit(f"no report: {e}") from None
     REPORTS.mkdir(parents=True, exist_ok=True)
-    name = "-".join(x.lower() for x in (folder.name, a.role, a.season) if x)
+    name = "-".join(x.lower() for x in (folder.name, a.role, a.season, a.normals and "all") if x)
     (REPORTS / f"{name}.json").write_text(json.dumps(r))
     print(f"open /report/{name} on the dev server")
 
@@ -109,6 +110,7 @@ def main(argv=None) -> None:
     p.add_argument("--tier", type=str.upper, choices=TIERS + ["MASTER", "GRANDMASTER", "CHALLENGER"],
                    help="compare with this rank instead of the player's own")
     p.add_argument("--role", type=str.upper, choices=ROLES, help="default: the role they play most")
+    p.add_argument("--normals", action="store_true", help="count normal draft games too")
     p.add_argument("--season", help='only games from this season, e.g. "15" for patches 15.x')
     p.add_argument("--offline", action="store_true", help="use games already saved")
     p.set_defaults(run=_report)

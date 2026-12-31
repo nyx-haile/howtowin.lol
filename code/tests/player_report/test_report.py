@@ -57,7 +57,7 @@ def test_an_ordinary_player_is_not_given_a_flaw():
 
 
 def test_too_few_games_is_refused():
-    with pytest.raises(ValueError, match="need 8"):
+    with pytest.raises(ValueError, match="need 5"):
         build([fake.game(n) for n in range(1, 5)])
 
 
@@ -70,6 +70,34 @@ def test_only_the_chosen_role_and_season_count():
     assert r["player"]["games"] == 9 and "9.1" not in r["player"]["patches"]
     with pytest.raises(ValueError, match="only 0 games as top"):
         report.build(games, ME, "GOLD", fake.reference(), "Me", "TOP")
+
+
+def test_long_games_are_compared_with_long_games():
+    """Everyone is dead for longer late on, so that alone is not a habit."""
+    d = pd.DataFrame([{"role": "BOTTOM", "champion": "Jinx", "minutes": 40.0, "time_dead": 40 * 0.6 * 9.0}] * 12)
+    ref = fake.reference()
+    before = report.compare(d, "time_dead", "GOLD", ref)
+    ref["habits"]["time_dead"]["BOTTOM"]["length"] = [0.0] * 9 + [3.0, 3.0]
+    after = report.compare(d, "time_dead", "GOLD", ref)
+    assert before["steps"] < -0.4 and after["steps"] == pytest.approx(0)
+
+
+def test_far_from_normal_without_a_link_to_rank_is_told_separately():
+    ref = fake.reference()
+    ref["ladder"]["BOTTOM"]["weights"]["time_dead"] = 0.0
+    r = build([fake.game(n, cs_rate=6.8, deaths=[(t, 7000, 7000, 1) for t in range(600, 1700, 120)])
+               for n in range(1, 13)], ref)
+    assert "time_dead" not in {f["key"] for f in r["focus"]}
+    assert [f["key"] for f in r["unusual"]] == ["time_dead"]
+
+
+def test_normals_count_only_when_asked():
+    games = [fake.game(n) for n in range(1, 13)]
+    for g in games[:3]:
+        g["match"]["info"]["queueId"] = 400
+    assert build(games)["player"]["games"] == 9
+    both = report.build(games, ME, "GOLD", fake.reference(), "Me", normals=True)["player"]
+    assert (both["games"], both["normals"]) == (12, 3)
 
 
 def test_a_habit_that_does_not_separate_ranks_is_never_stated():

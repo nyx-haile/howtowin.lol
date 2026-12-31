@@ -10,6 +10,7 @@
 	$: player = report.player;
 	$: tier = tierName(player.tier);
 	$: patch = player.patches.at(-1) ?? '';
+	$: unusual = report.unusual ?? [];
 	$: pool = report.champions.pool;
 	$: percent = (n: number) => `${Math.round(n * 100)}%`;
 	$: gold = (n: number) => `${n >= 0 ? '+' : '−'}${Math.abs(n).toLocaleString('en-US')}`;
@@ -24,11 +25,19 @@
 	<header>
 		<h1>{player.label}</h1>
 		<p>
-			{player.games} ranked {player.role_name} games, patches {player.patches[0]} to {patch}: {player.wins} wins, {player.games -
-				player.wins} losses. Compared with {tier} players in the same role on the same champions.
+			{player.games} {player.normals ? '' : 'ranked '}{player.role_name} games{player.normals
+				? ` (${player.games - player.normals} ranked, ${player.normals} normal)`
+				: ''}, patches {player.patches[0]} to {patch}: {player.wins} wins, {player.games -
+				player.wins} losses. Compared with {tier} players in the same role, on the same champions, in games of the same length.
 		</p>
 		{#if report.illustrative}
 			<p class="note">These games are made up, to show what a report looks like.</p>
+		{/if}
+		{#if player.normals}
+			<p class="note">
+				The comparison games are all ranked. People ward a little less and play a little looser in normals,
+				so read small gaps loosely.
+			</p>
 		{/if}
 		{#if !report.evidence.same_season}
 			<p class="note">
@@ -39,7 +48,7 @@
 		{/if}
 	</header>
 
-	{#if report.focus.length === 0}
+	{#if report.focus.length + unusual.length === 0}
 		<section class="plain">
 			<h2>No habit stands out as holding you back</h2>
 			<p>
@@ -50,6 +59,9 @@
 	{/if}
 	{#each report.focus as finding (finding.key)}
 		<FindingSection {finding} {report} />
+	{/each}
+	{#each unusual as finding (finding.key)}
+		<FindingSection {finding} {report} unproven />
 	{/each}
 
 	{#if report.strengths.length}
@@ -131,8 +143,8 @@
 		{/if}
 		<p class="small">
 			Normal comes from {report.evidence.games.toLocaleString('en-US')} ranked games across every rank.
-			A habit is reported only if it repeats from game to game and players of higher ranks do it differently.
-			That is a pattern between ranks. It doesn't prove that changing the habit makes you climb.
+			Each habit repeats from game to game, and players of higher ranks do it differently unless its section says
+			otherwise. That is a pattern between ranks. It doesn't prove that changing the habit makes you climb.
 		</p>
 	</section>
 </article>

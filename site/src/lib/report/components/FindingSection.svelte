@@ -9,6 +9,8 @@
 	/** One habit: the claim, every game behind it, where it happened, what to try. */
 	export let finding: Finding;
 	export let report: PlayerReport;
+	/** Far from normal, but ranks don't differ in it. */
+	export let unproven = false;
 
 	$: tier = tierName(report.player.tier);
 	$: patch = report.player.patches.at(-1) ?? '';
@@ -23,7 +25,7 @@
 	<p class="claim">
 		{finding.name}: <strong>{amount(finding, finding.you)}</strong> for you,
 		<strong>{amount(finding, finding.peers)}</strong>
-		for {tier} players on the same champions{next && finding.above !== null
+		for {tier} players on the same champions in games as long{next && finding.above !== null
 			? ` and ${amount(finding, finding.above)} for ${tierName(next)}`
 			: ''}. You were on the {weak ? 'wrong' : 'better'} side of normal in {against} of {finding.measured}
 		games.
@@ -40,6 +42,13 @@
 			)}, {finding.split.b_value} in {finding.split.b_games} games on {finding.split.b}.
 		{/if}
 	</p>
+
+	{#if unproven}
+		<p class="why">
+			This is unusual for {tier}, and it keeps happening. We can't say what it costs you in rank: once game
+			length is allowed for, players of higher ranks do this about as much as {tier} players.
+		</p>
+	{/if}
 
 	<HabitGames {finding} games={report.games} {patch} {tier} />
 

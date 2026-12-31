@@ -18,9 +18,13 @@ const DISPLAY: Record<string, string> = {
 	TahmKench: 'Tahm Kench',
 	RekSai: "Rek'Sai",
 	KogMaw: "Kog'Maw",
+	FiddleSticks: 'Fiddlesticks',
 	Nunu: 'Nunu & Willump',
 	RenataGlasc: 'Renata Glasc'
 };
+
+/** Match data and the image files spell one champion differently. */
+const file = (key: string) => (key === 'FiddleSticks' ? 'Fiddlesticks' : key);
 
 export function championName(key: string): string {
 	return DISPLAY[key] ?? key;
@@ -33,7 +37,7 @@ export function ddragonVersion(patch: string): string {
 }
 
 export function portraitUrl(key: string, patch: string): string {
-	return `https://ddragon.leagueoflegends.com/cdn/${ddragonVersion(patch)}/img/champion/${key}.png`;
+	return `https://ddragon.leagueoflegends.com/cdn/${ddragonVersion(patch)}/img/champion/${file(key)}.png`;
 }
 
 export function initials(key: string): string {
@@ -49,5 +53,5 @@ export function mapUrl(patch: string): string {
 }
 
 export function artUrl(key: string): string {
-	return `https://ddragon.leagueoflegends.com/cdn/img/champion/centered/${key}_0.jpg`;
+	return `https://ddragon.leagueoflegends.com/cdn/img/champion/centered/${file(key)}_0.jpg`;
 }

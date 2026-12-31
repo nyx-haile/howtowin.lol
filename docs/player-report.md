@@ -1,6 +1,6 @@
 # Player reports
 
-One player's recent ranked games in, a personal coaching report out: the habits
+One player's recent games in, a personal coaching report out: the habits
 that repeat, the minutes they happened, one thing to try, and champions to try.
 
 Code: `code/player_report/`. Page: `/report`, `site/src/lib/report/`. The only
@@ -15,16 +15,25 @@ git-ignored, and production builds leave them out.
    Everything is recorded by Riot. Nothing is read from between minute marks
    except deaths, which carry their own time and place.
 2. **Compared fairly.** The player is compared with their own rank, in their
-   role, on the champions they played.
+   role, on the champions they played, in games of the same length. Death
+   timers, gold and wards all grow late in a game, so without the last part
+   anyone with long games would look worse than they are. Normal draft games
+   can be added with `--normals`; the comparison games are all ranked, and the
+   page says so. Swiftplay has its own gold and pace and is left out.
 3. **It repeats.** `benchmark.py` splits luck from lasting differences between
    players. A habit needs a reliability of 0.5 over 20 games. Several popular
    coaching topics fail this, and the page lists them as looked at and left out.
 4. **It separates ranks.** Win rate can't show what matters, because matchmaking
    keeps everyone near 50%. So a regression asks which habits differ between
    ranks with the others held equal. A habit whose weight isn't clear is never
-   stated, however unusual the player is.
+   given as a main finding. One exception is shown apart: a habit far outside
+   normal for the rank, at 95% confidence, with the page saying its effect on
+   rank is unproven. Deaths need this. In a matched game every death is someone
+   else's kill, so every rank averages about the same time dead.
 5. **We're sure enough.** With few games the gap is shrunk toward normal. It is
-   stated only at 90% confidence. If nothing passes, the page says so.
+   stated only at 90% confidence. If nothing passes, the page says so. A report
+   needs five games in a role. Fewer games don't make findings less reliable,
+   they make them rarer.
 
 The main finding is the gap times the rank weight, not the biggest gap.
 
@@ -62,6 +71,7 @@ uv run python -m player_report.cli crawl --platform na1
 uv run python -m player_report.cli refresh
 uv run python -m player_report.cli report --riot-id "Name#TAG" --platform na1
 uv run python -m player_report.cli report --riot-id "Name#TAG" --offline --role TOP --season 15
+uv run python -m player_report.cli report --riot-id "Name#TAG" --platform na1 --normals   # normal draft too
 cd ../site && bun run dev                       # open /report
 ```
 

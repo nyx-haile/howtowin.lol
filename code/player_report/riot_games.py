@@ -12,9 +12,10 @@ from .build_corpus import anon
 from .extract import rows
 
 
-def fetch(client: RiotClient, riot_id: str, platform: str, count: int, root: Path) -> Path:
-    """Save the player's last ranked games and their current rank."""
-    folder = fetch_player(client, riot_id, platform, count, root)
+def fetch(client: RiotClient, riot_id: str, platform: str, count: int, root: Path,
+          queues=(RANKED_SOLO,)) -> Path:
+    """Save the player's last games and their current rank."""
+    folder = fetch_player(client, riot_id, platform, count, root, queues)
     who = json.loads((folder / "player.json").read_text())
     entries = client.get(platform, f"/lol/league/v4/entries/by-puuid/{who['puuid']}")
     who["tier"] = next((e["tier"] for e in entries if e["queueType"] == "RANKED_SOLO_5x5"), None)

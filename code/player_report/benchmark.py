@@ -29,6 +29,9 @@ TIERS = ["IRON", "BRONZE", "SILVER", "GOLD", "PLATINUM", "EMERALD", "DIAMOND",
 MIN_GAMES = 8          # in one role, for a player to count when measuring repeatability
 MIN_RELIABILITY = 0.5  # over 20 games
 CHAMPION_PRIOR = 40    # games of the role average mixed into each champion's own
+# Death timers, gold and wards all grow late in a game, so each habit gets an
+# offset at these game lengths (minutes), joined by straight lines.
+LENGTHS = [17.5, 20, 22.5, 25, 27.5, 30, 32.5, 35, 37.5, 40, 45]
 NEIGHBOURS = 12        # champions kept per champion for "players also play"
 
 
@@ -37,6 +40,11 @@ def load(folder: str | Path) -> pd.DataFrame:
     df = pd.concat([pd.read_parquet(f) for f in files], ignore_index=True)
     df = df[df.tier.isin(TIERS)].drop_duplicates(["match", "player"])
     return df.assign(rank=df.tier.map(TIERS.index))
+
+
+def length_offset(table: dict, minutes: pd.Series) -> np.ndarray:
+    """How far a habit normally moves in a game this long."""
+    return np.interp(minutes, LENGTHS, table.get("length", [0.0] * len(LENGTHS)))
 
 
 def measure(df: pd.DataFrame, habit) -> pd.Series:
@@ -51,13 +59,20 @@ def _fit_role(d: pd.DataFrame, habit) -> tuple[dict, pd.Series]:
     ok = v.notna()
     d, v = d[ok], v[ok]
     offset = pd.Series(0.0, index=sorted(d.champion.unique()))
-    for _ in range(3):   # rank averages and champion offsets, alternated
-        tier = (v - d.champion.map(offset)).groupby(d["rank"]).mean()
-        left = (v - d["rank"].map(tier)).groupby(d.champion).agg(["sum", "size"])
+    mark = np.abs(d.minutes.to_numpy()[:, None] - np.array(LENGTHS)).argmin(1)
+    length = pd.Series(0.0, index=range(len(LENGTHS)))
+    longer = np.zeros(len(d))
+    for _ in range(4):   # rank averages, champion offsets and length offsets, alternated
+        tier = (v - d.champion.map(offset) - longer).groupby(d["rank"]).mean()
+        left = (v - d["rank"].map(tier) - longer).groupby(d.champion).agg(["sum", "size"])
         offset = left["sum"] / (left["size"] + CHAMPION_PRIOR)
-    gap = v - d["rank"].map(tier) - d.champion.map(offset)
+        left = (v - d["rank"].map(tier) - d.champion.map(offset)).groupby(mark).agg(["sum", "size"])
+        length = (left["sum"] / (left["size"] + CHAMPION_PRIOR)).reindex(length.index, fill_value=0.0)
+        longer = np.interp(d.minutes, LENGTHS, length)
+    gap = v - d["rank"].map(tier) - d.champion.map(offset) - longer
     return {"tier": {TIERS[i]: round(float(x), 4) for i, x in tier.items()},
-            "champion": {c: round(float(x), 4) for c, x in offset.items()}}, gap
+            "champion": {c: round(float(x), 4) for c, x in offset.items()},
+            "length": [round(float(x), 4) for x in length]}, gap
 
 
 def _spread(d: pd.DataFrame, gap: pd.Series) -> dict | None:
@@ -115,6 +130,7 @@ def refresh(ref: dict, df: pd.DataFrame) -> dict:
             new, _ = _fit_role(d, h)
             table["tier"] = new["tier"]
             table["champion"] |= new["champion"]
+            table["length"] = new["length"]
         ref["curves"][role] = {TIERS[i]: _curve(g.cs_curve) for i, g in d.groupby("rank")}
     ref["averages_from"] = sorted(df.patch.unique().tolist())
     return ref

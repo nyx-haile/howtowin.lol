@@ -79,7 +79,7 @@ def deaths(info: dict, pid: int, jungler: int | None) -> list[dict]:
 def usable(match: dict, timeline: dict) -> bool:
     info = match["info"]
     return (len(info["participants"]) == 10 and info.get("mapId", 11) == 11
-            and info["queueId"] == 420 and info["gameDuration"] >= 15 * 60
+            and info["queueId"] in (420, 400) and info["gameDuration"] >= 15 * 60
             and len(timeline["info"]["frames"]) > 15
             and all(p.get("teamPosition") in ROLES for p in info["participants"]))
 
