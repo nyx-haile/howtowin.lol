@@ -5,117 +5,111 @@
 
 <article class="legal-page">
 	<h1>Privacy Policy</h1>
-	<p class="meta">Last updated: 2026-04-22</p>
+	<p class="meta">Last updated: 2026-12-31</p>
 
 	<section>
 		<h2>1. Scope</h2>
 		<p>
-			This policy describes what data howtowin.lol collects, how we use it, and who we share it
-			with. It applies to all visitors and users of the Service.
+			This policy covers two groups of people: visitors to howtowin.lol, and League of Legends
+			players whose ranked games we use to train our models, who may never have visited. The site is
+			in closed development. You can play sample reviews and join a waitlist, but you can't look up
+			an account yet.
 		</p>
 	</section>
 
 	<section>
-		<h2>2. Data we collect</h2>
+		<h2>2. If you visit the site</h2>
 		<ul>
 			<li>
-				<strong>Riot account identifiers:</strong> when you search a summoner, we request their
-				public <code>puuid</code>, Riot ID, and rank from the Riot Games API. We do not ask for your
-				password or any private account credential.
+				<strong>Waitlist (optional):</strong> if you join, we store your email address, the page you
+				joined from, when you first and last submitted the form, and how many times. We use it only to
+				send launch updates, and keep it until you ask us to remove it.
 			</li>
 			<li>
-				<strong>Match data:</strong> we retrieve publicly available match history and per-game timeline
-				events to generate lessons.
+				<strong>Hosting:</strong> Cloudflare serves the site and stores the waitlist. Like any host,
+				it processes your IP address and browser details to deliver pages and block abuse. We don't keep
+				a separate visitor log.
 			</li>
 			<li>
-				<strong>Waitlist details (optional):</strong> if you join the waitlist, we store the email address
-				you submit, the page you joined from, and submission timestamps in our Cloudflare-hosted waitlist
-				database. We never sell or share it.
+				<strong>Game pictures:</strong> champion, item and map pictures load from Riot Games' public
+				image server, so Riot receives your IP address and browser details when a page shows them.
 			</li>
 			<li>
-				<strong>Basic request logs:</strong> IP address, user agent, and timestamps for abuse prevention
-				and rate limiting. Retained for up to 30 days.
+				<strong>Your browser's storage:</strong> some practice pages save your progress, and what you
+				typed as your plan, in your own browser. It isn't sent to us, and clearing your browser's site
+				data removes it.
 			</li>
 		</ul>
-	</section>
-
-	<section>
-		<h2>3. How we use data</h2>
-		<ul>
-			<li>To generate per-game lessons and progression metrics for the user who searched.</li>
-			<li>To send launch and product-availability updates to people who join the waitlist.</li>
-			<li>
-				To train and improve our machine-learning models. Training data is aggregated and
-				anonymized; we do not associate model outputs with a specific Riot ID beyond the user who
-				requested that lesson.
-			</li>
-			<li>To operate, secure, and debug the Service.</li>
-		</ul>
-	</section>
-
-	<section>
-		<h2>4. How we share data</h2>
 		<p>
-			We do not sell personal data. We share data only with infrastructure providers strictly
-			necessary to operate the Service, including Cloudflare for hosting and waitlist storage, plus
-			any email delivery tooling we use for launch notifications. We may disclose data if required
-			by law.
+			We don't use advertising, analytics or tracking cookies. We never ask for your Riot password.
 		</p>
 	</section>
 
 	<section>
-		<h2>5. Riot Games API</h2>
+		<h2>3. If you played in a game we train on</h2>
 		<p>
-			Data obtained from the Riot Games API is used in accordance with the
+			We collect ranked games through the Riot Games API to learn which decisions change the chance
+			of winning. For each player this includes the account ID Riot gives us (<code>puuid</code>),
+			and can include Riot ID and rank, along with what happened in the game: champion, items, gold,
+			positions, kills and the result.
+		</p>
+		<p>
+			This data is <strong>not anonymous</strong>. Games stay linked to account IDs, and one of our
+			research models learns a separate set of numbers for each account so it can tell players
+			apart. Sample games on this site are shown without player names or account IDs.
+		</p>
+	</section>
+
+	<section>
+		<h2>4. When you can review your own games</h2>
+		<p>
+			That feature isn't open. It will need your Riot ID to find your account and fetch your match
+			history from the Riot Games API. We'll update this policy before it opens to say what is kept
+			and for how long.
+		</p>
+	</section>
+
+	<section>
+		<h2>5. Who we share data with</h2>
+		<p>
+			We don't sell personal data. We use service providers to run the site and our models,
+			including Cloudflare for hosting and the waitlist, and an email service when we send launch
+			updates. We may disclose data if the law requires it. Data from the Riot Games API is also
+			covered by the
 			<a
 				href="https://developer.riotgames.com/policies/general"
 				target="_blank"
-				rel="noopener noreferrer">Riot Developer Policies</a
-			>. We honor deletion requests propagated via the Riot API and will remove cached data for any
-			account on request.
-		</p>
-	</section>
-
-	<section>
-		<h2>6. Cookies</h2>
-		<p>
-			We use only essential cookies required for the Service to function. We do not use third-party
-			advertising or cross-site tracking cookies.
-		</p>
-	</section>
-
-	<section>
-		<h2>7. Your rights</h2>
-		<p>
-			You can request deletion of any data associated with your Riot ID or email by contacting <a
-				href="mailto:privacy@howtowin.lol">privacy@howtowin.lol</a
-			>. If you're covered by GDPR or CCPA, you additionally have rights to access, rectify, and
-			port your data — the same contact applies.
-		</p>
-	</section>
-
-	<section>
-		<h2>8. Children</h2>
-		<p>
-			The Service is not directed at children under 13. We do not knowingly collect data from
-			children under 13. If you believe we have, please contact us and we will delete it.
-		</p>
-	</section>
-
-	<section>
-		<h2>9. Changes</h2>
-		<p>
-			We may update this policy. Material changes will be announced on this page with an updated
-			revision date.
-		</p>
-	</section>
-
-	<section>
-		<h2>10. Contact</h2>
-		<p>
-			Privacy questions or deletion requests: <a href="mailto:privacy@howtowin.lol"
-				>privacy@howtowin.lol</a
+				rel="noopener noreferrer">Riot developer policies</a
 			>.
+		</p>
+	</section>
+
+	<section>
+		<h2>6. Your choices</h2>
+		<p>
+			Email <a href="mailto:privacy@howtowin.lol">privacy@howtowin.lol</a> to see, correct or delete
+			what we hold about your email address or Riot account. You can ask this wherever you live. If GDPR
+			or CCPA covers you, you may have further rights, including a copy of your data in a portable format.
+		</p>
+		<p>
+			If you ask us to delete your Riot account's data, we remove it from the games we train on. A
+			model trained before that keeps what it learned until it is retrained or retired.
+		</p>
+	</section>
+
+	<section>
+		<h2>7. Children</h2>
+		<p>
+			The site is not directed at children under 13, and we do not knowingly collect data from them.
+			If you believe we have, please contact us and we will delete it.
+		</p>
+	</section>
+
+	<section>
+		<h2>8. Changes and contact</h2>
+		<p>
+			We'll post changes on this page with a new date. Questions:
+			<a href="mailto:privacy@howtowin.lol">privacy@howtowin.lol</a>.
 		</p>
 	</section>
 </article>
@@ -151,6 +145,10 @@
 		display: flex;
 		flex-direction: column;
 		gap: 6px;
+	}
+	p + p,
+	ul + p {
+		margin-top: 12px;
 	}
 	code {
 		background: var(--bg-hover);
