@@ -22,6 +22,8 @@ def book_for(patch: str, books: dict[str, ItemBook]) -> ItemBook | None:
     """The patch's own item list, else the nearest one from the same season."""
     if patch in books:
         return books[patch]
+    if patch.count(".") != 1:  # aborted games have no version
+        return None
     major, minor = (int(x) for x in patch.split("."))
     near = [p for p in books if int(p.split(".")[0]) == major]
     return books[min(near, key=lambda p: abs(int(p.split(".")[1]) - minor))] if near else None
