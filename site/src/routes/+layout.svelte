@@ -7,9 +7,17 @@
 	<nav class="sidebar">
 		<Menu />
 	</nav>
-	<main class="content">
-		<slot />
-	</main>
+	<div class="content">
+		<main>
+			<slot />
+		</main>
+		<footer>
+			howtowin.lol isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot
+			Games or anyone officially involved in producing or managing League of Legends. League of
+			Legends and Riot Games are trademarks or registered trademarks of Riot Games, Inc. League of
+			Legends © Riot Games, Inc.
+		</footer>
+	</div>
 </div>
 
 <style>
@@ -28,6 +36,14 @@
 		flex: 1;
 		padding: 32px;
 		min-width: 0;
+	}
+	footer {
+		max-width: 780px;
+		margin-top: 56px;
+		border-top: 1px solid var(--border);
+		padding-top: 16px;
+		color: var(--text-muted);
+		font-size: 0.8rem;
 	}
 	@media (max-width: 640px) {
 		.layout {

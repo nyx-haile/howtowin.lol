@@ -1,7 +1,8 @@
 # Item jobs: the first rated decision
 
 One question, asked each time a player is about to finish an item: **what
-should this item do for you here?** Code: `code/item_jobs/`. Page: `/items`.
+should this item do for you here?** Code: `code/item_jobs/`. Pages: `/items`, and
+`/review` for the public walkthrough on the two samples.
 
 ## Status
 
@@ -38,7 +39,8 @@ numbers.
 - What matters is on the scoreboard (enemy damage, armor, items), so advice
   doesn't rest on things the player couldn't see. Positions would need a guess
   about fog of war.
-- What it can't see: ability healing, skill matchups, and why the player chose.
+- What it can't see: ability healing, free items such as rune boots, skill
+  matchups, and why the player chose.
 
 ## Why the job, not the item
 

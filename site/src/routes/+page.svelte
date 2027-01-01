@@ -1,17 +1,12 @@
 <script lang="ts">
 	import WaitlistForm from '$lib/WaitlistForm.svelte';
-	import { goto } from '$app/navigation';
-
-	function openReview() {
-		goto('/review');
-	}
 </script>
 
 <svelte:head>
 	<title>howtowin.lol — Duolingo for League of Legends</title>
 	<meta
 		name="description"
-		content="Post-game AI coaching for League of Legends. Every game becomes a bite-sized lesson grounded in Challenger-level decision making."
+		content="Post-game coaching for League of Legends. Replay a finished game, stop before each item, and decide what it should do."
 	/>
 </svelte:head>
 
@@ -20,34 +15,34 @@
 		<h1>howtowin<span class="dot">.lol</span></h1>
 		<p class="tag">Duolingo for League of Legends.</p>
 		<p class="lede">
-			Paste a game. Get a lesson. We mine Challenger and pro play to surface the moments that
-			decided your match, and turn each one into a concept you can actually learn.
+			Replay a finished game and stop just before each item you completed. Say what that item should
+			do, then watch what happened next.
 		</p>
 
 		<WaitlistForm source="landing" marginBottom="0" />
-		<button class="secondary" type="button" on:click={openReview}>See a preview</button>
+		<a class="secondary" href="/review">Try a sample review</a>
 	</header>
 
 	<section class="pillars">
 		<div class="pillar">
 			<h3>Not another stats site</h3>
 			<p>
-				We don't show you KDA. We show you the <em>decisions</em> — the wave you should have crashed,
-				the fight you should have disengaged — with a named concept you can spot next time.
+				We don't show you KDA. We show you the <em>decisions</em>, on the map you played, with the
+				enemies' items and resists in front of you.
 			</p>
 		</div>
 		<div class="pillar">
-			<h3>Challenger as ground truth</h3>
+			<h3>Reasons, not a build order</h3>
 			<p>
-				Our models are trained on high-elo and pro matches. Concepts aren't hand-written tips —
-				they're learned from what top players actually do.
+				Each question is about what an item should do, like cutting healing or adding armor. Several
+				items can do the same job, so the build stays yours.
 			</p>
 		</div>
 		<div class="pillar">
 			<h3>Progression, not doom-scroll</h3>
 			<p>
-				Each concept is a unit. You practice it, you see it show up in later games, you level up. No
-				leaderboards, no toxicity — just the habit loop.
+				Coming next: the choices that keep tripping you up come back as practice. No leaderboards,
+				no toxicity.
 			</p>
 		</div>
 	</section>
@@ -55,19 +50,11 @@
 	<section class="status">
 		<h3>Where we are</h3>
 		<p>
-			We're currently in closed development, pending production API access from Riot Games. Drop
-			your email above and you'll get a DM as soon as the first public lesson is ready.
+			We're in closed development, waiting for production API access from Riot Games. Until then you
+			can <a href="/review">play through a sample game</a>. Leave your email above and we'll write
+			when you can review your own.
 		</p>
 	</section>
-
-	<footer class="legal">
-		<p>
-			howtowin.lol isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot
-			Games or anyone officially involved in producing or managing League of Legends. League of
-			Legends and Riot Games are trademarks or registered trademarks of Riot Games, Inc. League of
-			Legends © Riot Games, Inc.
-		</p>
-	</footer>
 </div>
 
 <style>
@@ -144,14 +131,5 @@
 	.status p {
 		color: var(--text-muted);
 		line-height: 1.65;
-	}
-	.legal {
-		border-top: 1px solid var(--border);
-		padding-top: 20px;
-	}
-	.legal p {
-		color: var(--text-muted);
-		font-size: 0.8rem;
-		line-height: 1.6;
 	}
 </style>

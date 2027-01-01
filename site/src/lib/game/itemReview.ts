@@ -1,3 +1,5 @@
+import { championName } from './champions';
+import { participantById } from './replay';
 import type { GameReplay, Side } from './types';
 
 /**
@@ -33,6 +35,22 @@ export interface ItemOption {
 	items: { id: number; name: string }[];
 }
 
+/** One row of the scoreboard at the pause. */
+export interface ScoreRow {
+	id: number;
+	armor: number;
+	mr: number;
+	/** Life steal, omnivamp and the like, added up, in percent. */
+	vamp: number;
+	/** Damage to champions so far. */
+	physical: number;
+	magic: number;
+	/** Unspent gold. */
+	pocket: number;
+	/** Bought and still held. Riot doesn't log free items, like boots from runes. */
+	items: { id: number; name: string }[];
+}
+
 export interface ItemMoment {
 	/** Minute mark the replay pauses on, in seconds. */
 	t: number;
@@ -55,6 +73,8 @@ export interface ItemMoment {
 		ahead: number;
 		minute: number;
 	};
+	/** All ten players. Missing from reviews written before it existed. */
+	scoreboard?: ScoreRow[];
 }
 
 export interface ItemReview {
@@ -100,6 +120,49 @@ export function firstMoment(r: ItemReview): number {
 export function points(ahead: number, logOdds: number): number {
 	const p = (z: number) => 1 / (1 + Math.exp(-z));
 	return Math.round(100 * (p(ahead + logOdds) - p(ahead)));
+}
+
+/**
+ * The recorded fact that bears on an option. It points at evidence the player
+ * could check in game and makes no claim about the result.
+ */
+export function clue(review: ItemReview, moment: ItemMoment, job: ItemJob): string | null {
+	const s = moment.situation;
+	const rows = moment.scoreboard ?? [];
+	const me = rows.find((r) => r.id === review.playerId);
+	const foes = rows.filter((r) => participantById(review.replay, r.id)?.team !== review.team);
+	const extreme = (key: 'armor' | 'mr' | 'vamp', end: 'most' | 'least') => {
+		const sorted = [...foes].sort((a, b) => a[key] - b[key]);
+		const row = end === 'most' ? sorted.at(-1) : sorted[0];
+		const who = row && participantById(review.replay, row.id);
+		return who ? { name: championName(who.champion), value: row[key] } : null;
+	};
+	const physical = Math.round(s.enemy_physical_share * 100);
+	switch (job) {
+		case 'antiheal': {
+			const top = extreme('vamp', 'most');
+			const sum = `Their life steal and omnivamp add up to ${Math.round(s.enemy_sustain)}%.`;
+			return top && top.value > 0 ? `${sum} ${top.name} has ${top.value}%.` : sum;
+		}
+		case 'pen':
+		case 'flatpen': {
+			const magic = !!me && me.magic > me.physical;
+			const end = job === 'pen' ? 'most' : 'least';
+			const who = extreme(magic ? 'mr' : 'armor', end);
+			const kind = magic ? 'magic resist' : 'armor';
+			const average = Math.round(magic ? s.enemy_mr : s.enemy_armor);
+			return `They average ${average} ${kind}.${who ? ` ${who.name} has the ${end}, ${who.value}.` : ''}`;
+		}
+		case 'armor':
+			return `${physical}% of their damage so far is physical. You have ${Math.round(s.own_armor)} armor.`;
+		case 'mr':
+			return `${100 - physical}% of their damage so far is magic. You have ${Math.round(s.own_mr)} magic resist.`;
+		case 'damage':
+		case 'bruiser':
+			return `They average ${Math.round(s.enemy_health).toLocaleString('en-US')} health.`;
+		default:
+			return null;
+	}
 }
 
 export function signed(n: number): string {

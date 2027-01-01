@@ -7,7 +7,7 @@ test('an item choice goes from pause to comparison', async ({ page }) => {
 	await expect(lock).toBeDisabled();
 	await page.getByRole('button', { name: /Cut their healing/ }).click();
 	await lock.click();
-	await expect(page.getByText('has gone clearly better from here')).toBeVisible();
-	await expect(page.getByText('Immortal Shieldbow')).toBeVisible();
-	await expect(page.getByText('made-up numbers')).toBeVisible();
+	await expect(page.getByRole('heading', { name: /"Cut their healing" stands out/ })).toBeVisible();
+	await expect(page.getByText('Immortal Shieldbow').first()).toBeVisible();
+	await expect(page.getByText('Example numbers, not results')).toBeVisible();
 });

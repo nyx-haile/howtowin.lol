@@ -21,27 +21,13 @@ from .review import review
 OUT = ROOT / "site" / "src" / "lib" / "game" / "samples" / "items"
 PLAYERS = {9: "MissFortune", 3: "Akshan"}
 
-# Names and tags as in Data Dragon; only what choosing a job needs.
-_ITEMS = {
-    3031: ("Infinity Edge", ["CriticalStrike", "Damage"], ""),
-    3072: ("Bloodthirster", ["Damage", "LifeSteal"], ""),
-    3508: ("Essence Reaver", ["Damage", "CriticalStrike"], ""),
-    6673: ("Immortal Shieldbow", ["Damage", "CriticalStrike"], ""),
-    3036: ("Lord Dominik's Regards", ["Damage", "CriticalStrike", "ArmorPenetration"], "35% Armor Penetration"),
-    6676: ("The Collector", ["Damage", "CriticalStrike", "ArmorPenetration"], "10 Lethality"),
-    3033: ("Mortal Reminder", ["Damage", "CriticalStrike", "ArmorPenetration"], "Wounds"),
-    3026: ("Guardian Angel", ["Armor", "Damage"], "45 Armor"),
-    3156: ("Maw of Malmortius", ["SpellBlock", "Damage"], "40 Magic Resist"),
-    3139: ("Mercurial Scimitar", ["SpellBlock", "Damage"], "40 Magic Resist"),
-}
 _USUAL = {"damage": [3031, 3072, 6673], "pen": [3036], "flatpen": [6676], "antiheal": [3033],
           "armor": [3026], "mr": [3156, 3139]}
 
 
 def demo_book() -> ItemBook:
-    return ItemBook({str(i): {"name": n, "tags": tags, "description": text, "maps": {"11": True},
-                              "gold": {"total": 3000, "purchasable": True}}
-                     for i, (n, tags, text) in _ITEMS.items()}, "14.15.1")
+    """Data Dragon 14.15.1, cut down to the items in the example game."""
+    return ItemBook.load(ROOT / "example" / "ex_items")
 
 
 def demo_model() -> tuple:

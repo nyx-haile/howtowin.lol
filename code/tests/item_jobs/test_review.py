@@ -7,7 +7,8 @@ import pytest
 
 from item_jobs.demo import demo_book, demo_model
 from item_jobs.model import load, save
-from item_jobs.review import compact_replay, patch_is_current, proven, review, review_player
+from item_jobs.review import (carried, compact_replay, patch_is_current, proven, review,
+                              review_player)
 from item_jobs.riot import RiotClient, RiotError, fetch_player
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -61,6 +62,37 @@ def test_replay_carries_no_player_identity():
     for p in MATCH["info"]["participants"]:
         assert p["puuid"] not in text
         assert p["riotIdGameName"] not in text
+
+
+def test_carried_items_match_the_final_scoreboard():
+    book = demo_book()
+    # Rune boots, support quest upgrades and a broken armguard are never logged as bought.
+    unlogged = {2421, 2422, 3869, 3877}
+
+    def lasting(ids):
+        return sorted(i for i in ids if i and i not in unlogged
+                      and not {"Trinket", "Consumable"} & set(book.items[i]["tags"]))
+
+    bags = carried(TIMELINE["info"], 10**9)
+    for p in MATCH["info"]["participants"]:
+        assert lasting(bags[p["participantId"]]) == lasting(p[f"item{k}"] for k in range(6))
+
+
+def test_scoreboard_shows_the_pause_not_the_purchase():
+    second = rated()["moments"][1]
+    mine = next(r for r in second["scoreboard"] if r["id"] == AKSHAN)
+    names = [i["name"] for i in mine["items"]]
+    assert "Infinity Edge" in names and second["item"]["name"] not in names
+    assert len(second["scoreboard"]) == 10
+
+
+def test_scoreboard_follows_a_model_that_asks_at_the_first_part():
+    value, jobs, habits, meta = demo_model()
+    early = rated((value, jobs, habits, {**meta, "at": "first_part"}))["moments"]
+    assert [m["t"] // 60 for m in early] == [3, 9, 16]  # 9, 16 and 19 at the purchase
+    mine = next(r for r in early[0]["scoreboard"] if r["id"] == AKSHAN)
+    parts = set(demo_book().parts(early[0]["item"]["id"]))
+    assert parts and not parts & {i["id"] for i in mine["items"]}
 
 
 def test_model_survives_saving(tmp_path):
