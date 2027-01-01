@@ -141,6 +141,10 @@
 				games: {report.unproven.map((u) => u[0].toLowerCase() + u.slice(1)).join(', ')}.
 			</p>
 		{/if}
+		<p>
+			This report doesn't judge your item choices or single recalls. We tested both, and they say too little
+			about a player to be useful. That isn't a sign that yours are fine.
+		</p>
 		<p class="small">
 			Normal comes from {report.evidence.games.toLocaleString('en-US')} ranked games across every rank.
 			Each habit repeats from game to game, and players of higher ranks do it differently unless its section says
