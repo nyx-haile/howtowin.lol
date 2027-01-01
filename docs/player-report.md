@@ -26,7 +26,9 @@ git-ignored, and production builds leave them out.
 4. **It separates ranks.** Win rate can't show what matters, because matchmaking
    keeps everyone near 50%. So a regression asks which habits differ between
    ranks with the others held equal. A habit whose weight isn't clear is never
-   given as a main finding. One exception is shown apart: a habit far outside
+   given as a main finding. The plain averages have to agree too: if higher
+   ranks don't do more of it, it stays out. Junglers' wards fail this, because
+   stronger junglers carry a sweeper and place fewer. One exception is shown apart: a habit far outside
    normal for the rank, at 95% confidence, with the page saying its effect on
    rank is unproven. Deaths need this. In a matched game every death is someone
    else's kill, so every rank averages about the same time dead.

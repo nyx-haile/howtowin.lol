@@ -113,6 +113,13 @@ def test_low_farm_with_early_deaths_points_at_the_deaths():
     assert early([])["root"] is None
 
 
+def test_a_habit_higher_ranks_do_not_share_is_never_stated():
+    ref = fake.reference()
+    ref["habits"]["pocket"]["BOTTOM"]["tier"] = {"GOLD": 680, "PLATINUM": 700}
+    r = build([fake.game(n, hoard=900) for n in range(1, 13)], ref)
+    assert "pocket" not in {f["key"] for f in r["focus"]}
+
+
 def test_normals_count_only_when_asked():
     games = [fake.game(n) for n in range(1, 13)]
     for g in games[:3]:

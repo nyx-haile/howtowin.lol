@@ -148,9 +148,11 @@ def apart_moments(g: Game) -> list[dict]:
                    and m * 60 <= e["timestamp"] / 1000 <= m * 60 + 60 and e["victimId"] != g.pid
                    and g.people[e["victimId"]]["teamId"] == g.team)
         gained = g.cs(m + 1) - g.cs(m)
-        if lost >= 2:
+        # Staying out of a bad fight, or trading it for something, is not a mistake.
+        swing = g.swing(m * 60)
+        if lost >= 2 and swing and swing[3] < swing[1] - 0.05:
             out.append({"t": m * 60, "text": f"You were away from your team. In the next minute {lost} teammates "
-                        f"died and you got {gained} CS.", "score": lost * 10 - gained, "swing": g.swing(m * 60)})
+                        f"died and you got {gained} CS.", "score": lost * 10 - gained, "swing": swing})
     return out
 
 

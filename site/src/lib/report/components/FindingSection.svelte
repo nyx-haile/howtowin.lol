@@ -53,7 +53,7 @@
 	{#if unproven}
 		<p class="why">
 			This is unusual for {tier}, and it keeps happening. We can't say what it costs you in rank: once game
-			length is allowed for, players of higher ranks do this about as much as {tier} players.
+			length is allowed for, players of higher ranks do this about as much as {tier} players, or only slightly less.
 		</p>
 	{/if}
 

@@ -70,7 +70,7 @@ HABIT = {
         "name": "Wards placed per 10 minutes", "digits": 1, "unit": "wards",
         "weak": "You place fewer wards than your rank does",
         "strong": "You ward more than your rank does",
-        "why": "Wards show you a gank or a rotation while there is still time to react.",
+        "why": "Wards show you a gank or a rotation while there is still time to react. This counts wards you place, not time with a sweeper.",
         "cue": "Every time you leave base, place your first ward before your first fight.",
         "champion": ("Players ward less on this champion.",
                      "Players ward more on this champion."),

@@ -28,6 +28,8 @@ MIN_REPORT_GAMES = 5
 SURE = 0.9             # how sure before something is stated as a habit
 NOTABLE = 0.4          # and at least this many player-to-player steps from normal
 FAR, FAR_SURE = 1.0, 0.95   # the higher bar for a habit with no proven link to rank
+MIN_CLIMB = 0.25       # player-sized steps between the lowest and highest rank
+CLIMB_TIERS = ("IRON", "BRONZE", "SILVER", "GOLD", "PLATINUM", "EMERALD", "DIAMOND")
 MIN_LIFT = 1.15        # a suggestion must be clearly more common among players like this
 SPLIT_T = 2.5          # how far apart two halves must be to call them different
 
@@ -64,7 +66,23 @@ def matters(key: str, role: str, ref: dict) -> float:
     """Rank attached to one step of this habit, or 0 when that isn't established."""
     ladder = ref["ladder"][role]
     w = ladder["weights"].get(key, 0.0) * BY_KEY[key].better
-    return w if w > 2 * ladder.get("se", {}).get(key, 0.0) else 0.0
+    if w <= 2 * ladder.get("se", {}).get(key, 0.0) or climb(key, role, ref) < MIN_CLIMB:
+        return 0.0
+    return w
+
+
+def climb(key: str, role: str, ref: dict) -> float:
+    """Player-sized steps by which the plain averages improve, lowest rank to highest.
+
+    Holding other habits equal can make one look useful that higher ranks don't
+    do more of. Good junglers place fewer wards, because they carry a sweeper.
+    """
+    table = ref["habits"][key][role]
+    tiers = [t for t in ref["tiers"] if t in table["tier"] and t in CLIMB_TIERS]
+    if len(tiers) < 2:
+        return 0.0
+    slope = np.polyfit(range(len(tiers)), [table["tier"][t] for t in tiers], 1)[0]
+    return float(slope * (len(tiers) - 1) * BY_KEY[key].better / table["player_sd"])
 
 
 def split(c: dict, d: pd.DataFrame) -> dict | None:
@@ -239,9 +257,9 @@ def build(saved: list[dict], puuid: str, tier: str, ref: dict, label: str,
     # Deaths can't separate ranks: in a matched game every death is someone
     # else's kill, so each rank averages about the same. A player far outside
     # normal is still told, with the page saying the effect on rank is unproven.
-    far = [c for k in HABIT if not matters(k, role, ref) and (c := compare(d, k, tier, ref))
-           and c["repeats"] >= MIN_RELIABILITY and c["steps"] <= -FAR and c["sure"] >= FAR_SURE]
-    unusual = [finding(c, d, tier, ref, games, True) for c in sorted(far, key=lambda c: c["steps"])[:1]]
+    c = None if matters("time_dead", role, ref) else compare(d, "time_dead", tier, ref)
+    far = c and c["repeats"] >= MIN_RELIABILITY and c["steps"] <= -FAR and c["sure"] >= FAR_SURE
+    unusual = [finding(c, d, tier, ref, games, True)] if far else []
     named = {f["key"] for f in focus + good}
 
     used = sorted({m["game"] for f in focus + unusual for m in f["moments"]})
