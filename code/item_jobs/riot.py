@@ -21,6 +21,7 @@ ROUTES = {
     "oc1": "sea", "sg2": "sea", "tw2": "sea", "vn2": "sea",
 }
 RANKED_SOLO = 420
+NORMAL_DRAFT = 400    # same rules as ranked; Swiftplay (480) has its own gold and pace
 RETRIES = 5
 TIERS = ["IRON", "BRONZE", "SILVER", "GOLD", "PLATINUM", "EMERALD", "DIAMOND"]
 DRAGON = "https://ddragon.leagueoflegends.com"
@@ -43,7 +44,9 @@ class RiotClient:
 
     def get(self, host: str, path: str):
         req = urllib.request.Request(self.base.format(host=host) + path,
-                                     headers={"X-Riot-Token": self.key})
+                                     headers={"X-Riot-Token": self.key,
+                                              # Riot turns away urllib's default name with a 403.
+                                              "User-Agent": "match-client/1.0"})
         for attempt in range(RETRIES):
             try:
                 with urllib.request.urlopen(req, timeout=30) as r:
@@ -62,8 +65,9 @@ def player_dir(root: Path, riot_id: str) -> Path:
     return root / re.sub(r"[^\w-]+", "_", riot_id.lower())
 
 
-def fetch_player(client: RiotClient, riot_id: str, platform: str, count: int, root: Path) -> Path:
-    """Save the player's last ranked solo games. Games already on disk are kept."""
+def fetch_player(client: RiotClient, riot_id: str, platform: str, count: int, root: Path,
+                 queues=(RANKED_SOLO,)) -> Path:
+    """Save the player's last `count` games of each queue. Games already on disk are kept."""
     if "#" not in riot_id:
         raise SystemExit('write the Riot ID as "Name#TAG"')
     route = ROUTES.get(platform.lower())
@@ -76,8 +80,8 @@ def fetch_player(client: RiotClient, riot_id: str, platform: str, count: int, ro
     out = player_dir(root, riot_id)
     out.mkdir(parents=True, exist_ok=True)
     (out / "player.json").write_text(json.dumps({"puuid": account["puuid"]}))
-    ids = client.get(route, f"/lol/match/v5/matches/by-puuid/{account['puuid']}/ids"
-                            f"?queue={RANKED_SOLO}&count={count}")
+    ids = [m for q in queues for m in client.get(
+        route, f"/lol/match/v5/matches/by-puuid/{account['puuid']}/ids?queue={q}&count={count}")]
     for match_id in ids:
         path = out / f"{match_id}.json"
         if path.exists():
