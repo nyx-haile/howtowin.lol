@@ -97,6 +97,10 @@ HABIT = {
 PERCENT = {"grouped"}   # stored as a share of 1
 
 # What a player's deaths have in common, once there are too many of them.
+# Used in place of the farm cue when a laner's low farm comes with early deaths.
+EARLY_DEATHS_CUE = ("Until your first item, when your opponent can kill you, give up the CS you can't reach safely. "
+                    "Losing a few minions costs less than a death does.")
+
 DEATHS = {
     "lane_deaths": ("Many come before 14:00", "deaths before 14:00 per game"),
     "deep_deaths": ("Many are in the enemy half after lane", "deaths in the enemy half per 10 minutes after 14:00"),

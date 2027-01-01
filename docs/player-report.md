@@ -37,6 +37,9 @@ git-ignored, and production builds leave them out.
 
 The main finding is the gap times the rank weight, not the biggest gap.
 
+A laner's low farm is often the result of dying early. When both are clear, the
+section says so and the advice is about the deaths.
+
 ## What the report does not claim
 
 - That changing a habit makes you climb. Step 4 is a pattern between ranks.

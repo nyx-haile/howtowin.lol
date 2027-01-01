@@ -102,6 +102,17 @@ def test_each_game_is_compared_with_its_own_season():
     assert c["normal"].tolist() == [6, 10] * 4
 
 
+def test_low_farm_with_early_deaths_points_at_the_deaths():
+    ref = fake.reference()
+    ref["habits"]["lane_deaths"] = {"BOTTOM": ref["habits"]["caught"]["BOTTOM"] | {
+        "tier": {"GOLD": 1.5, "PLATINUM": 1.4}, "noise": 1.3, "player_sd": 0.6, "reliability20": 0.8}}
+    early = lambda deaths: next(f for f in build([fake.game(n, cs_rate=4.5, deaths=deaths) for n in range(1, 13)],
+                                                 ref)["focus"] if f["key"] == "farm_early")
+    dying = early([(t, 11000, 2000, 1) for t in (200, 320, 440, 600)])
+    assert dying["root"] == {"you": 4.0, "peers": 1.5} and "death" in dying["cue"]
+    assert early([])["root"] is None
+
+
 def test_normals_count_only_when_asked():
     games = [fake.game(n) for n in range(1, 13)]
     for g in games[:3]:

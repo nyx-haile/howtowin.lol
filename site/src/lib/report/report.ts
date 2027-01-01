@@ -34,6 +34,8 @@ export interface Finding {
 		b_value: string;
 		b_games: number;
 	} | null;
+	/** Deaths before 14:00, when they are the likelier cause of low farm. */
+	root?: { you: number; peers: number } | null;
 	shape: { key: string; title: string; unit: string; you: number; peers: number } | null;
 	moments: Moment[];
 	cue: string | null;

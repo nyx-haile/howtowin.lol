@@ -43,6 +43,13 @@
 		{/if}
 	</p>
 
+	{#if finding.root}
+		<p class="why">
+			The low farm may not be the real problem. You die <strong>{finding.root.you}</strong> times before 14:00,
+			against <strong>{finding.root.peers}</strong> for {tier}, and a player who keeps dying gets pushed off the wave.
+			So work on the deaths first.
+		</p>
+	{/if}
 	{#if unproven}
 		<p class="why">
 			This is unusual for {tier}, and it keeps happening. We can't say what it costs you in rank: once game
@@ -74,10 +81,17 @@
 		<div class="next">
 			<h3>Try this in your next five games</h3>
 			<p>{finding.cue}</p>
-			<p>
-				Aim for {finding.better > 0 ? 'at least' : 'no more than'}
-				<strong>{finding.goal}</strong>, which is normal for {tier} on your champions.
-			</p>
+			{#if finding.root}
+				<p>
+					Aim for about <strong>{finding.root.peers}</strong> deaths or fewer before 14:00, which is normal for {tier}
+					on your champions.
+				</p>
+			{:else}
+				<p>
+					Aim for {finding.better > 0 ? 'at least' : 'no more than'}
+					<strong>{finding.goal}</strong>, which is normal for {tier} on your champions.
+				</p>
+			{/if}
 		</div>
 	{/if}
 </section>

@@ -20,7 +20,7 @@ from . import moments
 from .benchmark import MIN_RELIABILITY, measure, normal, patch_order, suggest
 from .extract import rows
 from .habits import BY_KEY
-from .words import DEATHS, HABIT, NOT_A_HABIT, PERCENT, ROLE, next_tier, show
+from .words import DEATHS, EARLY_DEATHS_CUE, HABIT, NOT_A_HABIT, PERCENT, ROLE, next_tier, show
 
 # Findings are right about as often from 3 games as from 10; fewer games only
 # mean fewer findings, because the certainty rule already asks for more proof.
@@ -106,6 +106,17 @@ def goal(c: dict) -> float:
     return c["above"] if c["above"] is not None else c["peers"]
 
 
+def early_deaths(d: pd.DataFrame, tier: str, ref: dict) -> dict | None:
+    """Low lane farm often follows from dying early, so the advice should too.
+
+    Not for junglers: they have no lane to be pushed out of.
+    """
+    c = compare(d, "lane_deaths", tier, ref) if d.role.iloc[0] != "JUNGLE" else None
+    if not c or c["repeats"] < MIN_RELIABILITY or c["steps"] > -NOTABLE or c["sure"] < SURE:
+        return None
+    return {"you": round(c["you"], 1), "peers": round(c["peers"], 1)}
+
+
 def finding(c: dict, d: pd.DataFrame, tier: str, ref: dict, games: list, weak: bool) -> dict:
     key, w = c["key"], HABIT[c["key"]]
     shape = death_shape(d, tier, ref) if key == "time_dead" and weak else None
@@ -122,9 +133,10 @@ def finding(c: dict, d: pd.DataFrame, tier: str, ref: dict, games: list, weak: b
                    "normal": round(float(c["normal"][i]) * scale, 2)} for i, v in c["values"].items()],
         "wrong_side": int((side < 0).sum()), "measured": len(side),
         "split": split(c, d), "shape": shape, "moments": [], "cue": None, "goal": None,
+        "root": early_deaths(d, tier, ref) if weak and key == "farm_early" else None,
     }
     if weak:
-        out["cue"] = w["cue"]
+        out["cue"] = EARLY_DEATHS_CUE if out["root"] else w["cue"]
         out["goal"] = show(key, goal(c))
         out["moments"] = moments.pick(games, key, shape["key"] if shape else None)
     return out
